@@ -1,0 +1,42 @@
+MeetingText 1.1 — component provenance
+
+MeetingText GUI and orchestration source: source/ (MIT; LICENSE.txt).
+
+whisper.cpp v1.9.5, official build b5454, unchanged CPU x64 executables/DLLs.
+Project/source: https://github.com/ggml-org/whisper.cpp/tree/b5454
+Binary: https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip
+Archive SHA256: 6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb
+License: licenses/whisper.cpp-LICENSE.txt (MIT).
+
+OpenAI Whisper multilingual base weights converted for whisper.cpp.
+Model: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+SHA256: 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+Project: https://github.com/openai/whisper
+License: licenses/Whisper-model-LICENSE.txt (MIT).
+
+FFmpeg 9.0.2 essentials, static Windows x64 build by Gyan Doshi.
+Unmodified ffmpeg.exe is invoked as a separate process; it is not linked into MeetingText.
+Binary: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
+Downloaded archive SHA256: 60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba
+Exact FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/946fcce07b
+Build information, versions and external libraries: licenses/FFmpeg-build.txt
+License: licenses/FFmpeg-LICENSE.txt (GPL v3).
+Upstream and build/source details: https://ffmpeg.org/ and https://www.gyan.dev/ffmpeg/builds/
+The complete corresponding source of FFmpeg and its statically linked dependencies is not included in this portable folder.
+
+Microsoft Visual C++ 2015-2022 Redistributable x64 14.44.35211.0 app-local runtime.
+Official package extracted without installation. Details, hashes and license terms:
+licenses/Microsoft-Visual-CPP-Provenance.txt
+licenses/Microsoft-Visual-CPP-License-en.rtf and -ru.rtf.
+
+No accounts, analytics, uploads or remote transcription are implemented in MeetingText.
+Network use is limited to downloading a selected missing model from Hugging Face.
+
+Speaker diarization: sherpa-onnx v1.12.20 (Apache-2.0), ONNX Runtime (MIT).
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.20
+Segmentation: pyannote segmentation 3.0 (MIT, CNRS)
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models
+Speaker embeddings: NVIDIA NeMo TitaNet Small, converted for sherpa-onnx.
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
+https://huggingface.co/nvidia/speakerverification_en_titanet_small
+See prepare.py for pinned checksums. Third-party binaries and models are not part of the MIT source repository.

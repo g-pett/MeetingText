@@ -1,0 +1,411 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+namespace MeetingText
+{
+    public class TranscriptionOptions
+    {
+        public string InputPath, OutputDirectory, ModelId = "base", Language = "ru";
+        public bool SaveAudio, Separate; public int Count;
+    }
+    public class TranscriptionResult { public Dialogue Speakers; public string TextPath, SrtPath, AudioPath, Text; }
+    public class ProgressUpdate { public string Stage, Message; public int Percent; }
+    public sealed class Transcriber
+    {
+        private readonly string root;
+        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(true);
+        private static readonly Regex WhisperProgress = new Regex(@"progress\s*=\s*(\d+)%", RegexOptions.Compiled);
+        private static readonly Regex MediaDuration = new Regex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
+        private static readonly Dictionary<string, ModelInfo> Models = new Dictionary<string, ModelInfo>(StringComparer.Ordinal)
+        {
+            { "base", new ModelInfo(147951465L, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe") },
+            { "small", new ModelInfo(487601967L, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b") },
+            { "medium", new ModelInfo(1533763059L, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208") }
+        };
+        public Transcriber(string root)
+        {
+            if (String.IsNullOrWhiteSpace(root)) throw new ArgumentException("Не указана папка приложения.");
+            this.root = Path.GetFullPath(root);
+        }
+        public async Task<TranscriptionResult> RunAsync(TranscriptionOptions options, IProgress<ProgressUpdate> progress, CancellationToken token)
+        {
+            if (options == null) throw new ArgumentNullException("options");
+            token.ThrowIfCancellationRequested();
+            if (String.IsNullOrWhiteSpace(options.InputPath) || !File.Exists(options.InputPath))
+                throw new InvalidOperationException("Файл не найден. Выберите существующую запись видео или аудио.");
+            if (!Models.ContainsKey(options.ModelId ?? "")) throw new InvalidOperationException("Выберите модель base, small или medium.");
+            if (options.Language != "ru" && options.Language != "en" && options.Language != "auto")
+                throw new InvalidOperationException("Выберите русский, английский язык или автоопределение.");
+            if (String.IsNullOrWhiteSpace(options.OutputDirectory)) throw new InvalidOperationException("Выберите папку для результата.");
+            string input = Path.GetFullPath(options.InputPath);
+            string outputRoot = Path.GetFullPath(options.OutputDirectory);
+            string ffmpeg = Path.Combine(root, "bin", "ffmpeg.exe");
+            string whisper = Path.Combine(root, "bin", "whisper-cli.exe");
+            if (!File.Exists(ffmpeg) || !File.Exists(whisper))
+                throw new InvalidOperationException("Не найдены компоненты в папке bin. Распакуйте весь архив приложения, сохраняя папки.");
+            string jobId = Guid.NewGuid().ToString("N");
+            string relativeJob = Path.Combine("temp", jobId);
+            string job = Path.Combine(root, relativeJob);
+            string published = null;
+            bool completed = false;
+            try
+            {
+                Directory.CreateDirectory(job);
+                Directory.CreateDirectory(outputRoot);
+                string probe = Path.Combine(outputRoot, ".meetingtext-write-" + jobId);
+                using (File.Create(probe)) { }
+                File.Delete(probe);
+                await EnsureModelAsync(options.ModelId, progress, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                Report(progress, "Аудио", -1, "Извлекаю звук из записи…");
+                double duration = 0;
+                int lastAudioPercent = -1;
+                object audioProgressLock = new object();
+                Action<string, bool> audioOutput = delegate(string line, bool isError)
+                {
+                    lock (audioProgressLock)
+                    {
+                        Match m = MediaDuration.Match(line);
+                        if (m.Success)
+                            duration = Double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 3600
+                                + Double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) * 60
+                                + Double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                        if (!isError && duration > 0 && line.StartsWith("out_time_us=", StringComparison.Ordinal))
+                        {
+                            long micros;
+                            if (Int64.TryParse(line.Substring(12), out micros))
+                            {
+                                int percent = Math.Max(0, Math.Min(100, (int)(micros / 1000000.0 / duration * 100)));
+                                if (percent != lastAudioPercent)
+                                {
+                                    lastAudioPercent = percent;
+                                    Report(progress, "Аудио", percent, "Извлекаю звук: " + percent + "%");
+                                }
+                            }
+                        }
+                    }
+                };
+                string audioRelative = Path.Combine(relativeJob, "audio.wav");
+                string audio = Path.Combine(job, "audio.wav");
+                ProcessResult extract = await RunProcessAsync(ffmpeg, new[] {
+                    "-hide_banner", "-nostdin", "-nostats", "-y", "-i", input,
+                    "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                    "-progress", "pipe:1", audioRelative
+                }, audioOutput, token).ConfigureAwait(false);
+                if (extract.ExitCode != 0 || !File.Exists(audio) || new FileInfo(audio).Length <= 44)
+                {
+                    if (extract.Diagnostics.IndexOf("matches no streams", StringComparison.OrdinalIgnoreCase) >= 0
+                        || extract.Diagnostics.IndexOf("does not contain any stream", StringComparison.OrdinalIgnoreCase) >= 0)
+                        throw new InvalidOperationException("В выбранном файле нет звуковой дорожки. Выберите запись со звуком.");
+                    throw new InvalidOperationException("Не удалось извлечь звук. Проверьте, что запись открывается в проигрывателе и на диске достаточно места.\r\n\r\n" + extract.Diagnostics);
+                }
+                token.ThrowIfCancellationRequested();
+                Report(progress, "Текст", 0, "Распознаю речь. Скорость зависит от длины записи и модели…");
+                string relativePrefix = Path.Combine(relativeJob, "transcript");
+                int lastTextPercent = -1;
+                object textProgressLock = new object();
+                ProcessResult recognition = await RunProcessAsync(whisper, new[] {
+                    "-m", Path.Combine("models", "ggml-" + options.ModelId + ".bin"),
+                    "-f", audioRelative, "-l", options.Language, "-otxt", "-osrt", "-of", relativePrefix,
+                    "-ml", options.Separate ? "1" : "0", "-sow", "-pp", "-ng", "-t", Math.Max(1, Math.Min(8, Environment.ProcessorCount)).ToString(CultureInfo.InvariantCulture)
+                }, delegate(string line, bool isError)
+                {
+                    Match match = WhisperProgress.Match(line);
+                    if (match.Success)
+                    {
+                        int percent;
+                        if (Int32.TryParse(match.Groups[1].Value, out percent))
+                        {
+                            percent = Math.Max(0, Math.Min(100, percent));
+                            lock (textProgressLock)
+                            {
+                                if (percent != lastTextPercent)
+                                {
+                                    lastTextPercent = percent;
+                                    Report(progress, "Текст", percent, "Распознаю речь: " + percent + "%");
+                                }
+                            }
+                        }
+                    }
+                }, token).ConfigureAwait(false);
+                string rawText = Path.Combine(job, "transcript.txt");
+                string rawSrt = Path.Combine(job, "transcript.srt");
+                if (recognition.ExitCode != 0 || !File.Exists(rawText) || !File.Exists(rawSrt))
+                    throw new InvalidOperationException("Распознавание не завершилось. Попробуйте модель base и закройте другие тяжёлые приложения.\r\n\r\n" + recognition.Diagnostics);
+                token.ThrowIfCancellationRequested();
+                Report(progress, "Сохранение", -1, "Сохраняю текст и таймкоды…");
+                string text = CleanText(File.ReadAllText(rawText, Encoding.UTF8));
+                string srt = File.ReadAllText(rawSrt, Encoding.UTF8);
+                Dialogue dialogue=null;
+                if(options.Separate && text.Length>0) {
+                    if(options.Count<0 || options.Count>50) throw new InvalidOperationException("Укажите от 1 до 50 участников или выберите Авто.");
+                    Report(progress,"Голоса",-1,"Определяю участников…");
+                    var lines=new List<string>();
+                    var run=await RunProcessAsync(Path.Combine(root,"bin","sherpa-onnx-offline-speaker-diarization.exe"),
+                        new[]{options.Count==0?"--clustering.cluster-threshold=0.9":"--clustering.num-clusters="+options.Count,
+                        "--segmentation.pyannote-model=models/model.onnx","--embedding.model=models/nemo_en_titanet_small.onnx",audioRelative},
+                        delegate(string line,bool err) {
+                            if(line.Contains("speaker_")) lock(lines) lines.Add(line);
+                            var pm=Regex.Match(line,@"progress (\d+)\.");
+                            if(pm.Success) Report(progress,"Голоса",int.Parse(pm.Groups[1].Value),"Разделяю по говорящим • "+pm.Groups[1].Value+"%");
+                        },token).ConfigureAwait(false);
+                    if(run.ExitCode!=0) throw new InvalidOperationException("Ошибка разделения голосов. Проверьте папки bin и models или отключите разделение. "+run.Diagnostics);
+                    dialogue=Dialogue.Align(lines,srt);
+                    text=dialogue.Render(); srt=dialogue.Subtitles();
+                }
+                string safeName = SafeName(Path.GetFileNameWithoutExtension(input));
+                published = Path.Combine(outputRoot, safeName + "_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "_" + jobId.Substring(0, 8));
+                Directory.CreateDirectory(published);
+                string txtPath = Path.Combine(published, "transcript.txt");
+                string srtPath = Path.Combine(published, "transcript.srt");
+                File.WriteAllText(txtPath, text, Utf8);
+                File.WriteAllText(srtPath, srt, Utf8);
+                string audioPath = null;
+                if (options.SaveAudio)
+                {
+                    audioPath = Path.Combine(published, "audio.wav");
+                    await CopyFileAsync(audio, audioPath, token).ConfigureAwait(false);
+                }
+                token.ThrowIfCancellationRequested();
+                completed = true;
+                Report(progress, "Готово", 100, text.Length == 0 ? "Речь не обнаружена. Созданы пустые файлы результата." : "Готово. Текст сохранён.");
+                return new TranscriptionResult { Speakers=dialogue, TextPath = txtPath, SrtPath = srtPath, AudioPath = audioPath, Text = text };
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw new InvalidOperationException("Нет доступа для записи. Перенесите папку приложения в Документы или выберите доступную папку для результата.", ex);
+            }
+            finally
+            {
+                TryDeleteDirectory(job);
+                if (!completed && published != null) TryDeleteDirectory(published);
+            }
+        }
+        private async Task EnsureModelAsync(string id, IProgress<ProgressUpdate> progress, CancellationToken token)
+        {
+            ModelInfo info = Models[id];
+            string directory = Path.Combine(root, "models");
+            Directory.CreateDirectory(directory);
+            string target = Path.Combine(directory, "ggml-" + id + ".bin");
+            if (File.Exists(target))
+            {
+                Report(progress, "Модель", -1, "Проверяю модель " + id + "…");
+                bool valid = await Task.Run(delegate { return VerifyModel(target, info, token); }, token).ConfigureAwait(false);
+                if (valid) return;
+                throw new InvalidOperationException("Файл модели повреждён: " + target + ". Удалите этот файл и повторите запуск: приложение скачает проверенную копию.");
+            }
+            string partial = target + "." + Guid.NewGuid().ToString("N") + ".part";
+            Report(progress, "Загрузка", 0, "Загружаю модель " + id + " (" + Math.Round(info.Size / 1048576.0) + " МБ). Это требуется один раз…");
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                using (HttpClient client = new HttpClient())
+                {
+                    client.Timeout = TimeSpan.FromMinutes(120);
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingTextPortable/1.0");
+                    string url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-" + id + ".bin";
+                    using (HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        using (Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                        using (FileStream destination = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+                        {
+                            byte[] buffer = new byte[131072];
+                            long received = 0;
+                            int lastPercent = -1;
+                            int count;
+                            using (token.Register(delegate { try { source.Dispose(); } catch { } }))
+                            {
+                                while ((count = await source.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) != 0)
+                                {
+                                    await destination.WriteAsync(buffer, 0, count, token).ConfigureAwait(false);
+                                    received += count;
+                                    if (received > info.Size) throw new InvalidDataException("Размер модели не соответствует ожидаемому.");
+                                    int percent = Math.Min(100, (int)(received * 100L / info.Size));
+                                    if (percent != lastPercent)
+                                    {
+                                        lastPercent = percent;
+                                        Report(progress, "Загрузка", percent, "Загрузка модели " + id + ": " + percent + "% (" + Math.Round(received / 1048576.0) + " МБ)");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                token.ThrowIfCancellationRequested();
+                Report(progress, "Модель", -1, "Проверяю целостность загруженной модели…");
+                bool downloadedValid = await Task.Run(delegate { return VerifyModel(partial, info, token); }, token).ConfigureAwait(false);
+                if (!downloadedValid) throw new InvalidDataException("Контрольная сумма модели не совпала. Повторите загрузку.");
+                token.ThrowIfCancellationRequested();
+                if (File.Exists(target))
+                {
+                    if (!VerifyModel(target, info, token)) throw new InvalidDataException("В папке models уже есть повреждённая модель. Удалите её и повторите запуск.");
+                }
+                else File.Move(partial, target);
+            }
+            catch (Exception ex)
+            {
+                token.ThrowIfCancellationRequested();
+                if (ex is OperationCanceledException) throw new InvalidOperationException("Сервер модели не ответил вовремя. Проверьте интернет и повторите загрузку.", ex);
+                if (ex is HttpRequestException || ex is WebException || ex is InvalidDataException)
+                    throw new InvalidOperationException("Не удалось скачать модель. Проверьте доступ к huggingface.co и повторите запуск. " + ex.Message, ex);
+                throw;
+            }
+            finally { TryDeleteFile(partial); }
+        }
+        private async Task<ProcessResult> RunProcessAsync(string executable, string[] arguments, Action<string, bool> onLine, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            ProcessStartInfo start = new ProcessStartInfo(executable, JoinArguments(arguments));
+            start.WorkingDirectory = root;
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.WindowStyle = ProcessWindowStyle.Hidden;
+            start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+            start.StandardOutputEncoding = Encoding.UTF8;
+            start.StandardErrorEncoding = Encoding.UTF8;
+            StringBuilder diagnostics = new StringBuilder();
+            using (Process process = new Process())
+            {
+                process.StartInfo = start;
+                try
+                {
+                    if (!process.Start()) throw new InvalidOperationException("Не удалось запустить компонент распознавания.");
+                }
+                catch (System.ComponentModel.Win32Exception ex)
+                {
+                    throw new InvalidOperationException("Не удалось запустить " + Path.GetFileName(executable) + ". Нужна 64-разрядная Windows и все файлы из папки bin.", ex);
+                }
+                using (token.Register(delegate { TryKill(process); }))
+                {
+                    Task stdout = ReadLinesAsync(process.StandardOutput, false, onLine, diagnostics);
+                    Task stderr = ReadLinesAsync(process.StandardError, true, onLine, diagnostics);
+                    Task exit = Task.Run(delegate { process.WaitForExit(); });
+                    try { await Task.WhenAll(stdout, stderr, exit).ConfigureAwait(false); }
+                    catch
+                    {
+                        TryKill(process);
+                        try { process.WaitForExit(); } catch { }
+                        token.ThrowIfCancellationRequested();
+                        throw;
+                    }
+                    token.ThrowIfCancellationRequested();
+                    return new ProcessResult { ExitCode = process.ExitCode, Diagnostics = diagnostics.ToString().Trim() };
+                }
+            }
+        }
+        private static async Task ReadLinesAsync(StreamReader reader, bool isError, Action<string, bool> onLine, StringBuilder diagnostics)
+        {
+            string line;
+            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+            {
+                // Transcript stdout is deliberately not retained in diagnostics.
+                if (isError)
+                {
+                    lock (diagnostics)
+                    {
+                        diagnostics.AppendLine(line);
+                        if (diagnostics.Length > 6000) diagnostics.Remove(0, diagnostics.Length - 6000);
+                    }
+                }
+                if (onLine != null) onLine(line, isError);
+            }
+        }
+        private static bool VerifyModel(string path, ModelInfo info, CancellationToken token)
+        {
+            if (new FileInfo(path).Length != info.Size) return false;
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576))
+            {
+                byte[] buffer = new byte[1048576];
+                int count;
+                while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    sha.TransformBlock(buffer, 0, count, buffer, 0);
+                }
+                sha.TransformFinalBlock(new byte[0], 0, 0);
+                return String.Equals(BitConverter.ToString(sha.Hash).Replace("-", ""), info.Hash, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        private static async Task CopyFileAsync(string source, string target, CancellationToken token)
+        {
+            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true))
+            using (FileStream output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
+                await input.CopyToAsync(output, 131072, token).ConfigureAwait(false);
+        }
+        private static string CleanText(string text)
+        {
+            List<string> lines = new List<string>();
+            foreach (string line in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                string clean = line.Trim().TrimStart('\uFEFF');
+                if (clean.Length > 0) lines.Add(clean);
+            }
+            return lines.Count == 0 ? "" : String.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine;
+        }
+        private static string SafeName(string name)
+        {
+            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+            name = name.Trim().TrimEnd('.');
+            if (name.Length == 0) name = "recording";
+            return name.Length > 60 ? name.Substring(0, 60) : name;
+        }
+        private static string JoinArguments(string[] args)
+        {
+            string[] quoted = new string[args.Length];
+            for (int i = 0; i < args.Length; i++) quoted[i] = QuoteArgument(args[i]);
+            return String.Join(" ", quoted);
+        }
+        // Windows CommandLineToArgvW quoting, including trailing backslashes.
+        private static string QuoteArgument(string value)
+        {
+            StringBuilder result = new StringBuilder("\"");
+            int backslashes = 0;
+            foreach (char c in value)
+            {
+                if (c == '\\') { backslashes++; continue; }
+                if (c == '\"') { result.Append('\\', backslashes * 2 + 1); result.Append(c); }
+                else { result.Append('\\', backslashes); result.Append(c); }
+                backslashes = 0;
+            }
+            result.Append('\\', backslashes * 2);
+            return result.Append('\"').ToString();
+        }
+        private static void Report(IProgress<ProgressUpdate> progress, string stage, int percent, string message)
+        {
+            if (progress != null) progress.Report(new ProgressUpdate { Stage = stage, Percent = percent, Message = message });
+        }
+        private static void TryKill(Process process)
+        {
+            try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
+        }
+        private static void TryDeleteFile(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        private static void TryDeleteDirectory(string path)
+        {
+            try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        private sealed class ModelInfo
+        {
+            public readonly long Size;
+            public readonly string Hash;
+            public ModelInfo(long size, string hash) { Size = size; Hash = hash; }
+        }
+        private sealed class ProcessResult { public int ExitCode; public string Diagnostics; }
+    }
+}
+

@@ -1,0 +1,7 @@
+﻿$ErrorActionPreference = 'Stop'
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (!(Test-Path -LiteralPath $compiler)) { throw '.NET Framework compiler was not found.' }
+$package = Split-Path -Parent $PSScriptRoot
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /utf8output "/out:$package\MeetingText.exe" "/win32manifest:$PSScriptRoot\app.manifest" "/win32icon:$PSScriptRoot\app.ico" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Net.Http.dll "$PSScriptRoot\Speakers.cs" "$PSScriptRoot\Program.cs" "$PSScriptRoot\Transcriber.cs"
+if ($LASTEXITCODE -ne 0) { throw 'Build failed. Close MeetingText before rebuilding.' }
+Write-Output "Built $package\MeetingText.exe"
