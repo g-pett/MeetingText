@@ -16,3 +16,4 @@ transcript*.txt
 __pycache__/
 .vs/
 SHA256SUMS.txt
+/dist/

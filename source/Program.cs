@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("MeetingText — Встреча в текст")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
 namespace MeetingText {
 static class Program {
  [STAThread] static int Main(string[] args) {
@@ -74,7 +74,7 @@ sealed class MainForm:Form {
   foreach(int h in new[]{25,34,31,36}) settings.RowStyles.Add(new RowStyle(SizeType.Absolute,h));
   settings.Controls.Add(LabelOf("Язык записи",true),0,0); settings.Controls.Add(LabelOf("Модель распознавания",true),1,0);
   language.DropDownStyle=ComboBoxStyle.DropDownList; language.Items.AddRange(new object[]{"Русский","Автоопределение","English"}); language.SelectedIndex=0; language.Dock=DockStyle.Fill; language.Margin=new Padding(0,0,12,0); language.AccessibleName="Язык записи";
-  model.DropDownStyle=ComboBoxStyle.DropDownList; model.Items.AddRange(new object[]{"Base — быстрый старт · включена","Small — выше качество · 465 МБ","Medium — точнее, медленнее · 1,43 ГБ"}); model.SelectedIndex=0; model.Dock=DockStyle.Fill; model.Margin=Padding.Empty; model.AccessibleName="Модель распознавания";
+  model.DropDownStyle=ComboBoxStyle.DropDownList; model.Items.AddRange(new object[]{"Base — быстрый старт · 141 МБ","Small — выше качество · 465 МБ","Medium — точнее, медленнее · 1,43 ГБ"}); model.SelectedIndex=0; model.Dock=DockStyle.Fill; model.Margin=Padding.Empty; model.AccessibleName="Модель распознавания";
   model.SelectedIndexChanged+=delegate {UpdateModelInfo();}; settings.Controls.Add(language,0,1); settings.Controls.Add(model,1,1); settings.SetColumnSpan(model,2);
   modelInfo.Dock=DockStyle.Fill; modelInfo.ForeColor=muted; modelInfo.Font=new Font("Segoe UI",9F); modelInfo.TextAlign=ContentAlignment.MiddleLeft;
   settings.Controls.Add(modelInfo,0,2); settings.SetColumnSpan(modelInfo,3);
@@ -91,7 +91,7 @@ sealed class MainForm:Form {
   count.DropDownStyle=ComboBoxStyle.DropDownList; count.Width=95; count.Margin=new Padding(0,6,0,0);
   count.Items.Add("Авто"); for(int i=1;i<=50;i++) count.Items.Add(i.ToString()); count.SelectedIndex=0;
   count.Enabled=false; count.AccessibleName="Число участников"; tips.SetToolTip(count,"Число участников");
-  separate.CheckedChanged+=delegate{count.Enabled=separate.Checked;};
+  separate.CheckedChanged+=delegate{count.Enabled=separate.Checked; UpdateModelInfo();};
   actions.Controls.Add(separate);actions.Controls.Add(count); layout.Controls.Add(actions,0,3);
   var statusArea=Grid(2,2,new Padding(24,0,24,10)); statusArea.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); statusArea.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));
   statusArea.RowStyles.Add(new RowStyle(SizeType.Absolute,28)); statusArea.RowStyles.Add(new RowStyle(SizeType.Absolute,16));
@@ -109,8 +109,8 @@ sealed class MainForm:Form {
   var tabs=new TabControl {Dock=DockStyle.Fill,Margin=Padding.Empty}; var textTab=new TabPage("Текст расшифровки"); var logTab=new TabPage("Ход обработки");
   ConfigureText(transcript); transcript.Font=new Font("Segoe UI",11F); ConfigureText(details); details.Font=new Font("Consolas",9F);
   textTab.Padding=new Padding(8); logTab.Padding=new Padding(8); textTab.Controls.Add(transcript); logTab.Controls.Add(details); tabs.TabPages.Add(textTab); tabs.TabPages.Add(logTab); resultsArea.Controls.Add(tabs,0,1); layout.Controls.Add(resultsArea,0,5);
-  var footer=LabelOf("Локально на компьютере  ·  Без аккаунта  ·  TXT + SRT с таймкодами  ·  MeetingText 1.1",false); footer.ForeColor=muted; footer.Font=new Font("Segoe UI",9F); footer.Padding=new Padding(26,0,0,0); layout.Controls.Add(footer,0,6);
-  tips.SetToolTip(model,"Base включена. Small и Medium скачиваются один раз. Скорость зависит от процессора."); tips.SetToolTip(saveAudio,"Моно WAV 16 кГц рядом с текстом. Около 115 МБ на час записи."); tips.SetToolTip(destination,"Каждая запись сохраняется в отдельную подпапку.");
+  var footer=LabelOf("Локально на компьютере  ·  Без аккаунта  ·  TXT + SRT с таймкодами  ·  MeetingText 1.1.1",false); footer.ForeColor=muted; footer.Font=new Font("Segoe UI",9F); footer.Padding=new Padding(26,0,0,0); layout.Controls.Add(footer,0,6);
+  tips.SetToolTip(model,"Недостающие модели скачиваются один раз. Скорость зависит от процессора."); tips.SetToolTip(saveAudio,"Моно WAV 16 кГц рядом с текстом. Около 115 МБ на час записи."); tips.SetToolTip(destination,"Каждая запись сохраняется в отдельную подпапку.");
   timer.Interval=1000; timer.Tick+=delegate {elapsed.Text=watch.Elapsed.ToString(@"hh\:mm\:ss");}; FormClosing+=OnFormClosing; UpdateModelInfo();
  }
  static TableLayoutPanel Grid(int cols,int rows,Padding padding) {return new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=cols,RowCount=rows,Padding=padding,Margin=Padding.Empty};}
@@ -119,7 +119,7 @@ sealed class MainForm:Form {
  static void ConfigureText(TextBox t) {t.Dock=DockStyle.Fill; t.Multiline=true; t.ReadOnly=true; t.ScrollBars=ScrollBars.Vertical; t.BackColor=Color.White; t.BorderStyle=BorderStyle.None; t.WordWrap=true;}
  string ModelId() {return new[]{"base","small","medium"}[Math.Max(0,model.SelectedIndex)];}
  string LanguageId() {return new[]{"ru","auto","en"}[Math.Max(0,language.SelectedIndex)];}
- void UpdateModelInfo() {modelInfo.Text=File.Exists(Path.Combine(root,"models","ggml-"+ModelId()+".bin"))?"Модель готова. Обработка на этом компьютере, интернет не нужен.":"При первом запуске модель скачается из Hugging Face. Запись никуда не отправляется.";}
+ void UpdateModelInfo() {modelInfo.Text=Components.Missing(root,separate.Checked)?"При обработке недостающие компоненты скачаются с GitHub. Запись останется на ПК.":File.Exists(Path.Combine(root,"models","ggml-"+ModelId()+".bin"))?"Модель готова. Обработка на этом компьютере, интернет не нужен.":"При первом запуске модель скачается из Hugging Face. Запись никуда не отправляется.";}
  void OnDragEnter(object sender,DragEventArgs e) {if(cancellation==null && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect=DragDropEffects.Copy;}
  void OnDrop(object sender,DragEventArgs e) {if(cancellation!=null) return; var files=e.Data.GetData(DataFormats.FileDrop) as string[]; if(files==null||files.Length==0) return; if(files.Length>1) {ShowError("Перетащите один файл. Записи обрабатываются по очереди."); return;} SetInput(files[0]);}
  void SetInput(string p) {if(!File.Exists(p)) {ShowError("Выберите существующий видео- или аудиофайл."); return;} result=null; transcript.Clear(); names.Enabled=copy.Enabled=saveAs.Enabled=folder.Enabled=false; input.Text=p; start.Enabled=true; state.Text="Готово к обработке: "+Path.GetFileName(p); tips.SetToolTip(input,p);}
@@ -128,6 +128,7 @@ sealed class MainForm:Form {
   if(cancellation!=null) return;
   if(!File.Exists(input.Text)) {ShowError("Сначала выберите запись."); return;}
   if(String.IsNullOrWhiteSpace(destination.Text)) {ShowError("Укажите папку для результатов."); return;}
+  if(Components.Missing(root,separate.Checked) && MessageBox.Show(this,"Загрузить недостающие компоненты с GitHub в папку приложения? FFmpeg занимает около 115 МБ, разделение голосов — ещё 70 МБ. Условия приведены в THIRD-PARTY-NOTICES.txt.","MeetingText",MessageBoxButtons.OKCancel)!=DialogResult.OK) return;
   var o=new TranscriptionOptions {InputPath=input.Text,OutputDirectory=destination.Text,ModelId=ModelId(),Language=LanguageId(),SaveAudio=saveAudio.Checked,Separate=separate.Checked,Count=count.SelectedIndex};
   cancellation=new CancellationTokenSource(); SetBusy(true); details.Clear(); watch.Restart(); timer.Start(); elapsed.Text="00:00:00"; progress.Value=0;
   try {

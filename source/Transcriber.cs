@@ -50,7 +50,7 @@ namespace MeetingText
             string outputRoot = Path.GetFullPath(options.OutputDirectory);
             string ffmpeg = Path.Combine(root, "bin", "ffmpeg.exe");
             string whisper = Path.Combine(root, "bin", "whisper-cli.exe");
-            if (!File.Exists(ffmpeg) || !File.Exists(whisper))
+            if (!File.Exists(whisper))
                 throw new InvalidOperationException("Не найдены компоненты в папке bin. Распакуйте весь архив приложения, сохраняя папки.");
             string jobId = Guid.NewGuid().ToString("N");
             string relativeJob = Path.Combine("temp", jobId);
@@ -64,6 +64,7 @@ namespace MeetingText
                 string probe = Path.Combine(outputRoot, ".meetingtext-write-" + jobId);
                 using (File.Create(probe)) { }
                 File.Delete(probe);
+                await Components.Ensure(root,job,options.Separate,progress,token).ConfigureAwait(false);
                 await EnsureModelAsync(options.ModelId, progress, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 Report(progress, "Аудио", -1, "Извлекаю звук из записи…");
@@ -97,7 +98,7 @@ namespace MeetingText
                 string audioRelative = Path.Combine(relativeJob, "audio.wav");
                 string audio = Path.Combine(job, "audio.wav");
                 ProcessResult extract = await RunProcessAsync(ffmpeg, new[] {
-                    "-hide_banner", "-nostdin", "-nostats", "-y", "-i", input,
+                    "-hide_banner", "-nostdin", "-nostats", "-y", "-protocol_whitelist", "file,pipe", "-i", input,
                     "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                     "-progress", "pipe:1", audioRelative
                 }, audioOutput, token).ConfigureAwait(false);
@@ -301,6 +302,7 @@ namespace MeetingText
                         throw;
                     }
                     token.ThrowIfCancellationRequested();
+                    if(unchecked((uint)process.ExitCode)==0xC0000135) throw new InvalidOperationException("Не найдена библиотека. Проверьте Microsoft Visual C++ x64 и файлы bin. См. README.md.");
                     return new ProcessResult { ExitCode = process.ExitCode, Diagnostics = diagnostics.ToString().Trim() };
                 }
             }

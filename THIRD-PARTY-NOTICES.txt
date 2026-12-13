@@ -1,42 +1,63 @@
-MeetingText 1.1 — component provenance
+MeetingText 1.1.1 | Component notices • Сведения о компонентах
+2026-12-13
 
-MeetingText GUI and orchestration source: source/ (MIT; LICENSE.txt).
+The MIT license in LICENSE.txt applies to MeetingText's original code only.
+Лицензия MIT из LICENSE.txt относится к собственному коду MeetingText.
 
-whisper.cpp v1.9.5, official build b5454, unchanged CPU x64 executables/DLLs.
-Project/source: https://github.com/ggml-org/whisper.cpp/tree/b5454
-Binary: https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip
-Archive SHA256: 6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb
-License: licenses/whisper.cpp-LICENSE.txt (MIT).
+IN THE PUBLIC PORTABLE ZIP • В ПУБЛИЧНОМ АРХИВЕ
 
-OpenAI Whisper multilingual base weights converted for whisper.cpp.
-Model: https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
-SHA256: 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
-Project: https://github.com/openai/whisper
-License: licenses/Whisper-model-LICENSE.txt (MIT).
+1. whisper.cpp (build b5454), including ggml CPU backends. MIT.
+Unmodified whisper-cli.exe, whisper.dll and ggml DLLs from the x64 archive.
+https://github.com/ggml-org/whisper.cpp/releases/tag/b5454
+https://github.com/ggml-org/whisper.cpp/blob/b5454/LICENSE
+See licenses/whisper.cpp-LICENSE.txt.
+Archive SHA256 6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb
 
-FFmpeg 9.0.2 essentials, static Windows x64 build by Gyan Doshi.
-Unmodified ffmpeg.exe is invoked as a separate process; it is not linked into MeetingText.
-Binary: https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip
-Downloaded archive SHA256: 60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba
-Exact FFmpeg source revision: https://github.com/FFmpeg/FFmpeg/commit/946fcce07b
-Build information, versions and external libraries: licenses/FFmpeg-build.txt
-License: licenses/FFmpeg-LICENSE.txt (GPL v3).
-Upstream and build/source details: https://ffmpeg.org/ and https://www.gyan.dev/ffmpeg/builds/
-The complete corresponding source of FFmpeg and its statically linked dependencies is not included in this portable folder.
+2. OpenAI Whisper multilingual Base weights, converted for whisper.cpp. MIT.
+https://github.com/openai/whisper#license
+https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base.bin
+See licenses/Whisper-model-LICENSE.txt.
+Base SHA256 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
 
-Microsoft Visual C++ 2015-2022 Redistributable x64 14.44.35211.0 app-local runtime.
-Official package extracted without installation. Details, hashes and license terms:
-licenses/Microsoft-Visual-CPP-Provenance.txt
-licenses/Microsoft-Visual-CPP-License-en.rtf and -ru.rtf.
+DOWNLOADED DIRECTLY ON THE USER'S PC • ЗАГРУЖАЮТСЯ НА ПК ПОЛЬЗОВАТЕЛЯ
 
-No accounts, analytics, uploads or remote transcription are implemented in MeetingText.
-Network use is limited to downloading a selected missing model from Hugging Face.
+These files are excluded from the public ZIP. URLs and SHA256 checks are in
+source/Components.cs and source/Transcriber.cs. Terms and notices follow.
+Эти файлы исключены из публичного ZIP. Ссылки и хеши приведены в исходниках.
+Перед использованием ознакомьтесь с условиями поставщиков.
 
-Speaker diarization: sherpa-onnx v1.12.20 (Apache-2.0), ONNX Runtime (MIT).
-https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.12.20
-Segmentation: pyannote segmentation 3.0 (MIT, CNRS)
+3. FFmpeg 9.0.2 essentials x64, separate executable by Gyan Doshi. GPLv3.
+https://www.gyan.dev/ffmpeg/builds/
+https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
+https://www.gnu.org/licenses/gpl-3.0.html#section6
+A source revision alone does not provide all corresponding source for a static
+build. Do not republish a populated bin folder as the public release.
+Не публикуйте рабочую папку bin с уже скачанным FFmpeg как архив релиза.
+
+4. Optional sherpa-onnx v1.12.20. Apache-2.0. ONNX Runtime. MIT.
+https://github.com/k2-fsa/sherpa-onnx/blob/v1.12.20/LICENSE
+https://github.com/microsoft/onnxruntime/blob/main/LICENSE
+https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt
+
+5. Optional pyannote segmentation 3.0, ONNX conversion. MIT, CNRS.
+https://huggingface.co/pyannote/segmentation-3.0
 https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models
-Speaker embeddings: NVIDIA NeMo TitaNet Small, converted for sherpa-onnx.
+
+6. Optional NVIDIA NeMo TitaNet Small, converted to ONNX by sherpa-onnx.
+NVIDIA's model card refers to the NeMo Toolkit license, Apache-2.0.
+https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/titanet_small
+https://github.com/NVIDIA/NeMo/blob/main/LICENSE
 https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
-https://huggingface.co/nvidia/speakerverification_en_titanet_small
-See prepare.py for pinned checksums. Third-party binaries and models are not part of the MIT source repository.
+
+7. Whisper Base (if missing), Small and Medium. MIT, as in item 2.
+https://huggingface.co/ggerganov/whisper.cpp
+
+SYSTEM PREREQUISITES • СИСТЕМНЫЕ КОМПОНЕНТЫ
+
+Windows, tar.exe, .NET Framework 4.8 and Microsoft Visual C++ x64 runtime
+are provided separately under their own terms. No Microsoft runtime DLLs
+or installers are redistributed by this release.
+Системные библиотеки Microsoft не входят в ZIP. При необходимости установите
+Visual C++ x64 напрямую с сайта Microsoft.
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+https://aka.ms/vs/17/release/vc_redist.x64.exe
