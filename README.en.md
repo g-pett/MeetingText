@@ -8,15 +8,17 @@ Turn a meeting recording into a transcript on your Windows PC. Drop in a video, 
 > [00:00:12] Anna: When can we show the prototype?  
 > [00:00:16] Ivan: Tuesday afternoon.
 
+The waveform appears after audio extraction. Switch themes in the top right corner. Your choice is saved in theme.txt beside the executable.
+
 ## Quick start
 
 The desktop interface is in Russian. The labels below match the buttons in the app.
 
-1. Open **Releases** on the project page. Download **MeetingText-1.1.2-Portable-win-x64.zip** and extract the entire folder to a writable location.
+1. Open **Releases** on the project page. Download **MeetingText-1.2.0-Portable-win-x64.zip** and extract the entire folder to a writable location.
 2. Launch **MeetingText.exe**. Drag in an MP4, MKV, MOV, MP3 or WAV file, or use **Выбрать файл** (Choose file).
 3. Select **English**, **Русский** (Russian) or **Автоопределение** (Detect language). To add speaker labels, check **Разделять по говорящим** and select **Авто** or a speaker count.
 4. Click **Расшифровать** (Transcribe). On first use, allow the app to download the required components from GitHub.
-5. Use **Имена участников** (Speaker names) to replace numbered labels. Save before opening another recording. Use **Копировать текст** (Copy text) or **Открыть результат** (Open output folder).
+5. Use **Имена участников** (Speaker names) to replace numbered labels. Save before opening another recording. Use **Копировать** (Copy text) or **Открыть папку** (Open output folder).
 
 ## Requirements and downloads
 

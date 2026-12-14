@@ -1,4 +1,4 @@
-MeetingText 1.1.2 | Component notices • Сведения о компонентах
+MeetingText 1.2.0 | Component notices • Сведения о компонентах
 2026-12-13
 
 The MIT license in LICENSE.txt applies to MeetingText's original code only.

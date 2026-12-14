@@ -16,6 +16,26 @@ public sealed class Dialogue {
   var t=TimeSpan.FromSeconds(seconds);
   return ((int)t.TotalHours).ToString("00")+t.ToString(@"\:mm\:ss");
  }
+ public string Styled(params Color[] palette) {
+  var b=new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}{\f1 Consolas;}}{\colortbl;");
+  foreach(var c in palette)b.Append(@"\red"+c.R+@"\green"+c.G+@"\blue"+c.B+";");
+  b.Append(@"}\viewkind4\uc1 ");
+  foreach(var t in turns){
+   b.Append(@"\pard\sa90\f1\fs20\cf2 "+Stamp(t.Start)+@"  \f0\fs24\b\cf"+(3+t.Id%2)+" ");
+   Escape(b,"●  "+Names[t.Id]);
+   b.Append(@"\b0\line\cf1\fs25 ");
+   Escape(b,t.Words);
+   b.Append(@"\sa260\par ");
+  }
+  return b.Append("}").ToString();
+ }
+ static void Escape(StringBuilder b,string s){
+  foreach(char c in s){
+   if(c>126)b.Append(@"\u"+(short)c+"?");
+   else if(c=='\\'||c=='{'||c=='}')b.Append('\\').Append(c);
+   else b.Append(c<' '?' ':c);
+  }
+ }
  public string Render() {
   var b=new StringBuilder();
   foreach(var t in turns) b.AppendLine("["+Stamp(t.Start)+"] "+Names[t.Id]+": "+t.Words);

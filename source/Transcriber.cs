@@ -14,11 +14,12 @@ namespace MeetingText
 {
     public class TranscriptionOptions
     {
+        public bool Preview;
         public string InputPath, OutputDirectory, ModelId = "base", Language = "ru";
         public bool SaveAudio, Separate; public int Count;
     }
     public class TranscriptionResult { public Dialogue Speakers; public string TextPath, SrtPath, AudioPath, Text; }
-    public class ProgressUpdate { public string Stage, Message; public int Percent; }
+    public class ProgressUpdate { public string Stage, Message; public int Percent; public double[] Peaks; public string Duration; }
     public sealed class Transcriber
     {
         private readonly string root;
@@ -110,6 +111,10 @@ namespace MeetingText
                     throw new InvalidOperationException("Не удалось извлечь звук. Проверьте, что запись открывается в проигрывателе и на диске достаточно места.\r\n\r\n" + extract.Diagnostics);
                 }
                 token.ThrowIfCancellationRequested();
+                if(options.Preview && progress!=null) {
+                    try { PreviewAudio(audio,progress,token); }
+                    catch(IOException) { /* Preview is optional. */ }
+                }
                 Report(progress, "Текст", 0, "Распознаю речь. Скорость зависит от длины записи и модели…");
                 string relativePrefix = Path.Combine(relativeJob, "transcript");
                 int lastTextPercent = -1;
@@ -385,6 +390,40 @@ namespace MeetingText
             result.Append('\\', backslashes * 2);
             return result.Append('\"').ToString();
         }
+        // FFmpeg emits mono PCM16 at 16 kHz. Sample short windows across the track
+        // so the preview reads at most ~2 MB even for multi-hour recordings.
+        static void PreviewAudio(string path,IProgress<ProgressUpdate> progress,CancellationToken token) {
+            using(var f=File.OpenRead(path))
+            using(var reader=new BinaryReader(f)){
+                f.Position=12;
+                while(f.Position+8<=f.Length){
+                    var tag=reader.ReadUInt32();long size=reader.ReadUInt32();
+                    if(tag!=0x61746164){f.Position+=size+(size&1);continue;}
+                    long start=f.Position,samples=Math.Min(size,f.Length-start)/2;
+                    if(samples<=0)return;
+                    var peaks=new double[80];double max=1;
+                    for(int i=0;i<80;i++){
+                        token.ThrowIfCancellationRequested();
+                        long first=samples*i/80,n=samples*(i+1)/80-first;
+                        int window=(int)Math.Min(2048,n/5);
+                        for(int j=0;j<5;j++){
+                            f.Position=start+2*(first+(n-window)*j/4);
+                            var data=reader.ReadBytes(window*2);
+                            double sum=0;
+                            for(int k=0;k+1<data.Length;k+=2){
+                                double v=BitConverter.ToInt16(data,k);sum+=v*v;
+                            }
+                            peaks[i]=Math.Max(peaks[i],Math.Sqrt(sum));
+                        }
+                        max=Math.Max(max,peaks[i]);
+                    }
+                    for(int i=0;i<80;i++)peaks[i]=Math.Sqrt(peaks[i]/max);
+                    progress.Report(new ProgressUpdate{Peaks=peaks,Duration=TimeSpan.FromSeconds(samples/16000d).ToString(@"hh\:mm\:ss")});
+                    return;
+                }
+            }
+        }
+
         private static void Report(IProgress<ProgressUpdate> progress, string stage, int percent, string message)
         {
             if (progress != null) progress.Report(new ProgressUpdate { Stage = stage, Percent = percent, Message = message });
