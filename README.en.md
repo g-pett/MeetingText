@@ -1,31 +1,45 @@
-# MeetingText
+<p align="center">
+  <img src="docs/media/meetingtext.gif" width="100%" alt="MeetingText · Transcribe meetings on your Windows PC">
+</p>
 
-**English** · **[Русский](README.md)** · [Third-party notices](THIRD-PARTY-NOTICES.txt)
+<h3 align="center">Transcribe meetings on your Windows PC</h3>
+<p align="center">Drop in a video or audio file. Get a transcript with speaker names and timestamps, check a line against the recording and copy the text into your AI tool.</p>
 
-Turn a meeting recording into a transcript on your Windows PC. Drop in a video, label speakers and copy the text into an AI tool of your choice. Processing runs on the CPU. No account or API key is required.
+<p align="center">
+  <a href="https://github.com/g-pett/MeetingText/releases/download/v1.3.0/MeetingText-1.3.0-Portable-win-x64.zip"><strong>↓ Download for Windows x64　·　Portable ZIP</strong></a>
+ 　·　<a href="https://github.com/g-pett/MeetingText/releases/latest">v1.3.0</a>　·　<a href="README.md">Русский</a>　·　<b>English</b>
+</p>
 
-> **Sample TXT**  
-> [00:00:12] Anna: When can we show the prototype?  
-> [00:00:16] Ivan: Tuesday afternoon.
+<p align="center">
+  <a href="docs/media/dark.png"><img src="docs/media/dark.png" width="49%" alt="MeetingText — Dark theme"></a>
+  <a href="docs/media/light.png"><img src="docs/media/light.png" width="49%" alt="MeetingText — Light theme"></a>
+</p>
+<p align="center"><sub>The same sample meeting in dark and light mode. Click either screenshot to enlarge.</sub></p>
 
-## New in 1.3.0
+## First transcript
 
-- Choose Быстро (Base), Баланс (Small) or Высокая точность (Medium).
-- The animated wave shows estimated progress across stages. Pause the animation independently or minimize the window to stop drawing it.
-- Click a timestamp or seek on the player waveform. История reopens previous results. Replay needs the original recording in its original location or a saved WAV.
-- Select system, light or dark mode. The choice is stored in theme.txt. Fonts load locally for the app only.
+The app interface is in Russian. The labels below match the controls in the screenshots.
 
-To update, close MeetingText and merge the extracted MeetingText folder into the previous folder. Keep your existing bin, models and results.
+1. Extract the entire ZIP into a writable folder and run **MeetingText.exe**. No installer or account is required.
+2. Drop a recording into the window or click **Выбрать файл** (Choose file). Supported formats include MP4, MKV, MOV, MP3 and WAV.
+3. Choose your language and quality. **Быстро** (Fast, Base) is included. **Баланс** (Balanced, Small) and **Высокая точность** (High accuracy, Medium) require a model download.
+4. For speaker labels, enable **Разделять по говорящим**. Leave the count on **Авто** or select the number of speakers. Click **Расшифровать** (Transcribe).
 
-## Quick start
+The first transcription needs an internet connection to download FFmpeg and any selected components. Your recording is processed locally on the CPU.
 
-The desktop interface is in Russian. The labels below match the buttons in the app.
+## Review and export
 
-1. Open **Releases** on the project page. Download **MeetingText-1.3.0-Portable-win-x64.zip** and extract the entire folder to a writable location.
-2. Launch **MeetingText.exe**. Drag in an MP4, MKV, MOV, MP3 or WAV file, or use **Выбрать файл** (Choose file).
-3. Select **English**, **Русский** (Russian) or **Автоопределение** (Detect language). To add speaker labels, check **Разделять по говорящим** and select **Авто** or a speaker count.
-4. Click **Расшифровать** (Transcribe). On first use, allow the app to download the required components from GitHub.
-5. Use **Имена участников** (Speaker names) to replace numbered labels. Save before opening another recording. Use **Копировать** (Copy text) or **Открыть папку** (Open output folder).
+Click a timestamp beside a speaker name to hear that line, or seek on the waveform. Use **Имена участников** to replace speaker numbers with names. Then click **Копировать** (Copy) or **Открыть папку** (Open folder).
+
+> **Sample TXT**<br>
+> [00:00:12] Anna: When can we show the first prototype?<br>
+> [00:00:20] Ivan: Tuesday afternoon. By then I’ll have finished the upload screen and tested text export.
+
+- **История** (History) reopens previous results. Keep the original file at its previous location or enable **Сохранить WAV** before transcription to replay the audio later.
+- **Анимация** (Animation) pauses the wave and particles while transcription continues. Minimizing the window also stops the animation.
+- **Theme** controls in the upper right let you follow Windows or select light or dark mode. Your choice is saved in theme.txt.
+
+To update, close MeetingText and merge the new folder into the previous one, keeping your existing bin, models and results.
 
 ## Requirements and downloads
 
