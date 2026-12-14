@@ -17,7 +17,7 @@ public sealed class Dialogue {
   return ((int)t.TotalHours).ToString("00")+t.ToString(@"\:mm\:ss");
  }
  public string Styled(params Color[] palette) {
-  var b=new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}{\f1 Consolas;}}{\colortbl;");
+  var b=new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Meeting Sans;}{\f1 Consolas;}}{\colortbl;");
   foreach(var c in palette)b.Append(@"\red"+c.R+@"\green"+c.G+@"\blue"+c.B+";");
   b.Append(@"}\viewkind4\uc1 ");
   foreach(var t in turns){
@@ -91,7 +91,7 @@ public sealed class Dialogue {
   return d;
  }
  public bool Rename(IWin32Window owner,string path) {
-  using(var f=new Form {Text="Имена участников",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,350),Font=new Font("Segoe UI",10)}) {
+  using(var f=new Form {Text="Имена участников",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,350),Font=((Form)owner).Font,BackColor=((Form)owner).BackColor,ForeColor=((Form)owner).ForeColor}) {
    var panel=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
    var boxes=new List<TextBox>();
    for(int i=0;i<Names.Length;i++){
@@ -99,7 +99,7 @@ public sealed class Dialogue {
     var box=new TextBox{Text=Names[i],Left=165,Top=14+i*40,Width=285,MaxLength=80};
     boxes.Add(box);panel.Controls.Add(box);
    }
-   var save=new Button{Text="Сохранить имена в TXT",Dock=DockStyle.Bottom,Height=44,DialogResult=DialogResult.OK};
+   var save=((MainForm)owner).SaveNames();
    f.Controls.Add(panel);f.Controls.Add(save);f.AcceptButton=save;
    if(f.ShowDialog(owner)!=DialogResult.OK) return false;
    var old=Names;

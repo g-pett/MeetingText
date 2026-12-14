@@ -32,7 +32,7 @@ internal static class Components {
    try {
     ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
     using(var client=new HttpClient()){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.2.0");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.2.1");
      if(progress!=null) progress.Report(new ProgressUpdate{Stage="Загрузка",Percent=-1,Message="Загрузка с GitHub • "+p[0]});
      using(var response=await client.GetAsync(p[1],HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false)){
       response.EnsureSuccessStatusCode();

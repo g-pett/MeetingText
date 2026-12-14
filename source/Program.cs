@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("MeetingText")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 namespace MeetingText {
 static class Program {
  [STAThread] static int Main(string[] args) {
@@ -74,49 +74,138 @@ sealed class MainForm:Form {
    using(var pen=new Pen(edge))g.DrawPath(pen,path);
   }
  }
- static void Txt(Graphics g,string value,int x,int y,int w,int h,int size,Color color,bool bold=false,bool center=false,string face="Segoe UI"){
-  using(var font=new Font(face,size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+ static void Txt(Graphics g,string value,int x,int y,int w,int h,int size,Color color,bool bold=false,bool center=false,string face=null){
+  using(var font=face==null?Face(size,bold?FontStyle.Bold:FontStyle.Regular):new Font(face,size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
   using(var brush=new SolidBrush(color))
   using(var fmt=new StringFormat{LineAlignment=StringAlignment.Center,Alignment=center?StringAlignment.Center:StringAlignment.Near,FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter})
    g.DrawString(value,font,brush,new RectangleF(x,y,w,h),fmt);
  }
+ [System.Runtime.InteropServices.DllImport("gdi32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ static extern int AddFontResourceEx(string path,uint flags,IntPtr reserved);
+ static readonly System.Drawing.Text.PrivateFontCollection faces=new System.Drawing.Text.PrivateFontCollection();
+ static Font Face(float size,FontStyle style){return custom==null?new Font(family,size,style,GraphicsUnit.Pixel):new Font(custom,size,style,GraphicsUnit.Pixel);}
+ static FontFamily custom;
+ static string family="Segoe UI";
+ static void LoadFaces(string root){
+  foreach(string style in new[]{"Regular","Bold"}){
+   string path=Path.Combine(root,"fonts","MeetingSans-"+style+".ttf");
+   if(!File.Exists(path))return;
+   AddFontResourceEx(path,16,IntPtr.Zero);
+   faces.AddFontFile(path);
+  }
+  custom=faces.Families.FirstOrDefault();if(custom!=null)family=custom.Name;
+ }
+ static GraphicsPath Round(float x,float y,float w,float h,float r){
+  var p=new GraphicsPath();float d=r*2;
+  p.AddArc(x,y,d,d,180,90);p.AddArc(x+w-d,y,d,d,270,90);
+  p.AddArc(x+w-d,y+h-d,d,d,0,90);p.AddArc(x,y+h-d,d,d,90,90);p.CloseFigure();return p;
+ }
+ static void Glyph(Graphics g,string id,float x,float y,float size,Color c){
+  var save=g.Save();g.TranslateTransform(x,y);g.ScaleTransform(size/24,size/24);
+  using(var p=new Pen(c,2.1f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+  using(var fill=new SolidBrush(c)){
+   switch(id){
+    case "play":
+     using(var path=new GraphicsPath()){
+      path.AddBezier(5,5,5,2,7,1,9,2.5f);path.AddLine(9,2.5f,21,10);
+      path.AddBezier(21,10,23,11,23,13,21,14);path.AddLine(21,14,9,21.5f);
+      path.AddBezier(9,21.5f,7,23,5,22,5,19);path.CloseFigure();g.FillPath(fill,path);
+     }break;
+    case "stop":using(var a=Round(4,4,16,16,4))g.FillPath(fill,a);break;
+    case "copy":
+     using(var a=Round(8,8,13,13,3))g.DrawPath(p,a);
+     g.DrawBezier(p,4,16,2,16,2,15,2,13);Stroke(g,p,2,13,2,6);
+     g.DrawArc(p,2,2,8,8,180,90);Stroke(g,p,6,2,13,2);g.DrawArc(p,10,2,6,6,270,90);break;
+    case "people":
+     g.DrawEllipse(p,5,3,8,8);g.DrawBezier(p,2,20,2,12,16,12,16,20);g.DrawArc(p,12,3,7,8,-74,148);g.DrawBezier(p,18,14,21,15,22,17,22,20);break;
+    case "folder":
+     using(var a=new GraphicsPath()){
+      a.AddLines(new[]{new Point(2,8),new Point(2,5),new Point(9,5),new Point(12,8),new Point(22,8),new Point(22,18)});
+      a.AddArc(18,16,4,4,0,90);a.AddLine(20,20,4,20);a.AddArc(2,16,4,4,90,90);a.CloseFigure();
+      using(var b=new SolidBrush(Color.FromArgb(46,c)))g.FillPath(b,a);g.DrawPath(p,a);
+     }break;
+    case "save":Stroke(g,p,12,2,12,15);Stroke(g,p,7,10,12,15,17,10);g.DrawArc(p,2,15,6,6,90,90);Stroke(g,p,5,21,19,21);g.DrawArc(p,16,15,6,6,0,90);Stroke(g,p,2,18,2,15);Stroke(g,p,22,18,22,15);break;
+    case "sun":g.FillEllipse(fill,7,7,10,10);for(int i=0;i<8;i++){g.TranslateTransform(12,12);g.RotateTransform(45);g.TranslateTransform(-12,-12);Stroke(g,p,12,1,12,3);}break;
+    case "moon":using(var a=new GraphicsPath()){a.AddBezier(10,2,-3,6,2,26,17,21);a.AddBezier(17,21,19,20,21,18,22,15);a.AddBezier(22,15,13,18,7,11,10,2);g.FillPath(fill,a);}break;
+    case "down":Stroke(g,p,5,9,12,16,19,9);break;
+    case "replace":Stroke(g,p,3,7,20,7,16,3);Stroke(g,p,21,17,4,17,8,21);break;
+    case "plus":Stroke(g,p,12,4,12,20);Stroke(g,p,4,12,20,12);break;
+    case "log":for(int i=5;i<=19;i+=7){g.FillEllipse(fill,2,i-1.5f,3,3);Stroke(g,p,9,i,21,i);}break;
+    case "wave":p.Width=2.7f;for(int i=0;i<5;i++){int a=new[]{2,6,10,5,2}[i];Stroke(g,p,3+i*4.5f,12-a,3+i*4.5f,12+a);}break;
+   }
+  }
+  g.Restore(save);
+ }
  class Tile:Button {
   public string kind,icon,small="";
   public bool active,over;
+  bool down;
   public float hover;
   public MainForm host;
   public int width,height;
   public Tile(){SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);Cursor=Cursors.Hand;}
   protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);over=true;host.timer.Start();}
-  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);over=false;host.timer.Start();}
+  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);over=false;down=false;host.timer.Start();}
+  protected override void OnMouseDown(MouseEventArgs e){down=e.Button==MouseButtons.Left;Invalidate();base.OnMouseDown(e);}
+  protected override void OnMouseUp(MouseEventArgs e){down=false;Invalidate();base.OnMouseUp(e);}
   protected override void OnPaint(PaintEventArgs e){
    Graphics g=e.Graphics;var f=host;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(kind=="theme"?Hex("101c2b"):f.card);
-   g.ScaleTransform(f.scale,f.scale);
+   g.ScaleTransform(f.scale,f.scale);g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
    int w=width,h=height;
-   Color fg=Enabled?f.ink:f.dim,bg=f.card,edge=f.line;
+   bool main=kind=="main",header=kind=="theme",field=kind=="file"||kind=="select";
+   Color fg=Enabled?f.ink:Mix(f.dim,f.card,.25f),bg=header?Hex("1b2c40"):f.field,edge=header?Hex("354960"):f.line;
+   Color accent=header?Hex("87eeda"):f.mint;
+   if(header)fg=Color.White;
    if(kind=="toggle"){
-    Txt(g,Text,0,0,w-46,h,15,fg);
-    Box(g,w-38,(h-20)/2,36,20,10,active?f.mint:f.line,over?f.mint:f.line);
-    using(var brush=new SolidBrush(active&&!f.light?Hex("102031"):Color.White))g.FillEllipse(brush,w-(active?22:35),h/2-7,14,14);
+    Txt(g,Text,0,0,w-48,h,15,fg);
+    var track=active?f.Pair("59e3c9","009a88"):f.Pair("374b63","c3cfda");
+    Box(g,w-43,h/2-12,42,24,12,track,Mix(track,accent,hover));
+    int x=w-(active?23:41);
+    using(var b=new SolidBrush(Color.FromArgb(54,0,25,55)))g.FillEllipse(b,x,h/2-9,20,20);
+    using(var b=new LinearGradientBrush(new Point(0,h/2-10),new Point(0,h/2+11),Color.White,Hex("eff5fc")))g.FillEllipse(b,x,h/2-10,20,20);
    }else{
-    if(kind=="theme"){bg=Hex("19293c");fg=Color.White;edge=Hex("395069");}
-    if(kind=="select"||kind=="file")bg=f.field;
-    if(kind=="main"){bg=edge=Enabled?f.mint:f.line;fg=Enabled?(f.light?Color.White:Hex("09212b")):f.dim;}
-    if(kind=="file"&&f.dragging){edge=f.mint;bg=Mix(bg,f.mint,.18f);}
-    Box(g,1,1,w-3,h-3,9,Mix(bg,kind=="main"?Color.White:f.mint,hover*.12f),Mix(edge,f.mint,hover));
+    if(main&&Enabled){bg=f.Pair("57e3ce","008579");fg=f.light?Color.White:Hex("082933");edge=bg;}
+    if(kind=="file"&&f.input.Text==""){edge=Mix(edge,accent,.68f);bg=Mix(bg,accent,.07f);}
+    if(kind=="file"&&f.dragging){edge=accent;bg=Mix(bg,accent,.18f);}
+    if(!Enabled&&!field&&!main)bg=edge=f.card;
+    if(down)g.TranslateTransform(0,1);
+    bg=Mix(bg,down?Color.Black:main?Color.White:accent,down?.09f:hover*.1f);
+    int radius=main?15:11;
+    if(!down&&Enabled&&!field)using(var a=Round(2,4,w-4,h-6,radius))
+    using(var b=new SolidBrush(Color.FromArgb(main?56:16,main?f.Pair("24cdb8","00685c"):Color.Black)))g.FillPath(b,a);
+    using(var a=Round(1,1,w-3,h-6,radius))
+    using(var b=new LinearGradientBrush(new Point(0,0),new Point(0,h),Mix(bg,Color.White,Enabled?(main?.18f:.025f):0),Mix(bg,main?Hex("007c85"):Color.Black,Enabled?(main?.13f:.035f):0)))
+    using(var border=new Pen(Mix(edge,accent,hover*.8f))){
+     g.FillPath(b,a);g.DrawPath(border,a);
+     if(Enabled&&!field)using(var shine=new Pen(Color.FromArgb(main?105:28,Color.White)))g.DrawLine(shine,radius,2,w-radius,2);
+    }
+    h-=4;
     if(kind=="file"){
-     Txt(g,"\uE714",13,0,34,h,22,f.mint,true,true,"Segoe MDL2 Assets");
-     Txt(g,Text,55,10,w-67,25,15,fg,true);Txt(g,small,55,36,w-66,23,13,f.dim);
+     Box(g,12,h/2-18,36,36,11,Mix(bg,accent,.12f),Mix(bg,accent,.15f));
+     Glyph(g,f.input.Text==""?"plus":"wave",19,h/2-11,22,accent);
+     Txt(g,Text,56,8,w-96,25,15,fg,true);Txt(g,small,56,32,w-84,23,13,f.dim);
+     if(f.input.Text!="")Glyph(g,"replace",w-32,h/2-9,18,f.dim);
     }else if(kind=="select"){
-     Txt(g,Text,12,0,w-50,h,15,fg);Txt(g,"\uE70D",w-36,0,30,h,13,fg,false,true,"Segoe MDL2 Assets");
+     Txt(g,Text,12,0,w-50,h,15,fg);Glyph(g,"down",w-32,h/2-9,18,f.dim);
     }else{
-     if(icon!="")Txt(g,icon,8,0,29,h,16,fg,false,true,"Segoe MDL2 Assets");
-     Txt(g,Text,icon==""?0:33,0,w-(icon==""?0:39),h,kind=="main"?17:14,fg,true,true);
+     int size=main?17:14,ico=main?21:18,gap=main?9:7;
+     using(var font=Face(size,FontStyle.Bold)){
+      int tw=Math.Min(w-ico-gap-12,(int)Math.Ceiling(g.MeasureString(Text,font).Width)+2);
+      int x=(w-tw-ico-gap)/2;
+      Glyph(g,icon,x,(h-ico)*.5f,ico,Enabled&&!main?accent:fg);
+      Txt(g,Text,x+ico+gap,0,tw,h,size,fg,true,true);
+     }
     }
    }
-   if(Focused&&ShowFocusCues)using(var pen=new Pen(f.violet,2))g.DrawRectangle(pen,3,3,w-7,h-7);
+   if(Focused&&ShowFocusCues)using(var pen=new Pen(f.violet,2))using(var a=Round(3,3,w-7,height-9,10))g.DrawPath(pen,a);
   }
  }
+ internal Button SaveNames(){
+  var b=new Tile{Text="Сохранить имена в TXT",kind="main",icon="save",host=this,Height=P(55),Dock=DockStyle.Bottom,DialogResult=DialogResult.OK};
+  b.Resize+=delegate{b.width=(int)(b.Width/scale);b.height=(int)(b.Height/scale);};
+  return b;
+ }
+
  readonly System.Collections.Generic.List<Tile> tiles=new System.Collections.Generic.List<Tile>();
  Tile file,lang,models,voices,number,wav,output,start,names,copy,folder,saveAs,theme,log;
  Tile Add(string text,string kind,string icon,Action action){
@@ -134,11 +223,11 @@ sealed class MainForm:Form {
  }
  readonly string[] langs={"Русский","Автоопределение","English"},sizes={"Base   ·   141 МБ","Small   ·   465 МБ","Medium   ·   1,43 ГБ"};
  public MainForm(string appRoot){
-  root=appRoot;Text="MeetingText";StartPosition=FormStartPosition.CenterScreen;
+  root=appRoot;try{LoadFaces(root);}catch(ArgumentException){}catch(IOException){}Text="MeetingText";StartPosition=FormStartPosition.CenterScreen;
   DoubleBuffered=true;ResizeRedraw=true;AutoScaleMode=AutoScaleMode.None;
   using(var g=CreateGraphics())scale=Math.Min(g.DpiX/96f,Math.Min((Screen.FromControl(this).WorkingArea.Height-60)/720f,(Screen.FromControl(this).WorkingArea.Width-24)/990f));
   scale=Math.Max(.7f,scale);
-  Font=new Font("Segoe UI",P(15),FontStyle.Regular,GraphicsUnit.Pixel);
+  Font=Face(P(15),FontStyle.Regular);
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   MinimumSize=new Size(P(980)+16,P(710)+40);
   var screen=Screen.FromControl(this).WorkingArea;
@@ -155,21 +244,22 @@ sealed class MainForm:Form {
   voices=Add("Разделять по говорящим","toggle","",delegate{separate=!separate;RefreshUI();});
   number=Add("","select","",delegate{var items=new string[51];items[0]="Авто";for(int i=1;i<=50;i++)items[i]=i.ToString();Choose(number,items,count,i=>count=i);});
   wav=Add("Сохранить аудио WAV","toggle","",delegate{saveAudio=!saveAudio;RefreshUI();});
-  output=Add("Результаты","button","\uE8B7",delegate{using(var d=new FolderBrowserDialog{Description="Папка результатов",SelectedPath=Directory.Exists(destination.Text)?destination.Text:root})if(d.ShowDialog(this)==DialogResult.OK){destination.Text=d.SelectedPath;RefreshUI();}});
-  start=Add("Расшифровать","main","\uE768",async delegate{if(cancellation!=null)CancelWork();else await TranscribeAsync();});
-  names=Add("Имена участников","button","\uE716",delegate{try{if(result.Speakers.Rename(this,result.TextPath)){result.Text=result.Speakers.Render();RenderText();state.Text="Имена сохранены";}}catch(Exception ex){ShowError(ex.Message);}});
-  copy=Add("Копировать","button","\uE8C8",delegate{try{Clipboard.SetText(result.Text);state.Text="Текст скопирован";}catch(Exception ex){ShowError(ex.Message);}});
-  folder=Add("Открыть папку","button","\uE8B7",()=>OpenFolder(Path.GetDirectoryName(result.TextPath)));
-  saveAs=Add("Сохранить TXT","button","\uE74E",SaveTranscript);
-  log=Add("Журнал","button","",delegate{logging=!logging;RefreshUI();});
+  output=Add("Результаты","button","folder",delegate{using(var d=new FolderBrowserDialog{Description="Папка результатов",SelectedPath=Directory.Exists(destination.Text)?destination.Text:root})if(d.ShowDialog(this)==DialogResult.OK){destination.Text=d.SelectedPath;RefreshUI();}});
+  start=Add("Расшифровать","main","play",async delegate{if(cancellation!=null)CancelWork();else await TranscribeAsync();});
+  names=Add("Имена участников","button","people",delegate{try{if(result.Speakers.Rename(this,result.TextPath)){result.Text=result.Speakers.Render();RenderText();state.Text="Имена сохранены";}}catch(Exception ex){ShowError(ex.Message);}});
+  copy=Add("Копировать","button","copy",delegate{try{Clipboard.SetText(result.Text);state.Text="Текст скопирован";}catch(Exception ex){ShowError(ex.Message);}});
+  folder=Add("Открыть папку","button","folder",()=>OpenFolder(Path.GetDirectoryName(result.TextPath)));
+  saveAs=Add("Сохранить TXT","button","save",SaveTranscript);
+  log=Add("Журнал","button","log",delegate{logging=!logging;RefreshUI();});
   foreach(TextBoxBase t in new TextBoxBase[]{transcript,details}){
    t.ReadOnly=true;t.Multiline=true;t.BorderStyle=BorderStyle.None;t.WordWrap=true;Controls.Add(t);
   }
   transcript.DetectUrls=false;transcript.EnableAutoDragDrop=false;transcript.ScrollBars=RichTextBoxScrollBars.Vertical;
-  transcript.Font=new Font("Segoe UI",P(17),FontStyle.Regular,GraphicsUnit.Pixel);
+  transcript.Font=Face(P(17),FontStyle.Regular);
   details.ScrollBars=ScrollBars.Vertical;
   foreach(var l in new[]{state,elapsed}){l.TextAlign=ContentAlignment.MiddleLeft;l.AutoEllipsis=true;Controls.Add(l);}
   state.Text="Выберите запись";
+  ForeColor=ink;
   state.TextChanged+=delegate{tips.SetToolTip(state,state.Text);};
   Shown+=delegate{
    try{AllowDrop=true;RefreshUI();}
@@ -183,41 +273,43 @@ sealed class MainForm:Form {
   int w=(int)(ClientSize.Width/scale);
   left=24;top=126;right=364;end=(int)(ClientSize.Height/scale)-20;
   int x=left+20,y=top,pad=Math.Max(0,(end-top-560)/9);
-  Place(theme,w-178,36,154,38);
-  Place(file,x,y+48,280,68);
+  Place(theme,w-184,33,160,44);
+  Place(file,x,y+48,280,72);
   y+=pad;
-  Place(lang,x,y+199,280,38);
+  Place(lang,x,y+199,280,42);
   y+=pad;
-  Place(models,x,y+266,280,38);
+  Place(models,x,y+266,280,42);
   y+=pad;Place(voices,x,y+315,280,32);
-  Place(number,x,y+352,280,38);
-  y+=pad;Place(wav,x,y+400,280,32);
-  Place(output,x,end-114,280,37);
-  Place(start,x,end-63,280,46);
-  Place(names,w-378,top+14,188,37);Place(copy,w-182,top+14,136,37);
+  Place(number,x,y+352,280,42);
+  y+=pad;Place(wav,x,separate?y+400:(int)(number.Top/scale),280,32);
+  Place(output,x,end-115,280,41);
+  Place(start,x,end-68,280,54);
+  Place(names,w-386,top+12,188,42);Place(copy,w-190,top+12,144,42);
   foreach(var t in new TextBoxBase[]{transcript,details})t.SetBounds(P(right+23),P(top+82),P(w-right-69),P(end-top-198));
   state.SetBounds(P(right+22),P(end-98),P(w-right-157),P(30));
   elapsed.SetBounds(P(w-125),P(end-98),P(80),P(30));
-  Place(log,right+22,end-54,96,37);Place(folder,w-378,end-54,164,37);Place(saveAs,w-206,end-54,160,37);
+  Place(log,right+22,end-57,114,42);Place(folder,w-386,end-57,166,42);Place(saveAs,w-212,end-57,166,42);
  }
  void RefreshUI(){
   bool busy=cancellation!=null,ready=result!=null;
-  BackColor=Pair("0b1522","eaf0f6");
+  ForeColor=ink;BackColor=Pair("0b1522","eaf0f6");
   foreach(Control b in new Control[]{details,transcript,state,elapsed}){b.BackColor=card;b.ForeColor=b==elapsed?dim:ink;}
-  theme.Text=light?"Тёмная тема":"Светлая тема";theme.icon=light?"\uE708":"\uE706";
+  theme.Text=light?"Тёмная тема":"Светлая тема";theme.icon=light?"moon":"sun";
   file.Text=input.Text==""?"Выбрать файл":Path.GetFileName(input.Text);
   file.small=input.Text==""?(AllowDrop?"или перетащить в окно":"Видео или аудио"):length;
-  tips.SetToolTip(file,input.Text);tips.SetToolTip(output,destination.Text);
+  tips.SetToolTip(file,input.Text==""?"Выбрать файл":"Выбрать другую запись\n"+input.Text);tips.SetToolTip(output,destination.Text);
   output.Text="Папка · "+Path.GetFileName(destination.Text.TrimEnd('\\'));
   lang.Text=langs[language];models.Text=sizes[model];voices.active=separate;wav.active=saveAudio;
   number.Text="Участники   ·   "+(count==0?"Авто":count.ToString());
   foreach(var b in new[]{file,lang,models,voices,wav,output})b.Enabled=!busy;
-  number.Enabled=!busy&&separate;
+  number.Enabled=!busy&&separate;number.Visible=separate;
+  wav.Top=separate?P(top+400+4*Math.Max(0,(end-top-560)/9)):number.Top;
   start.Enabled=busy?!cancellation.IsCancellationRequested:input.Text!="";
-  start.Text=busy?"Отменить":"Расшифровать";start.icon=busy?"\uE71A":"\uE768";
+  start.Text=busy?"Отменить":"Расшифровать";start.icon=busy?"stop":"play";
   folder.Enabled=ready;copy.Enabled=saveAs.Enabled=ready&&!String.IsNullOrWhiteSpace(result.Text);
   names.Enabled=ready&&result.Speakers!=null;
   transcript.Visible=!logging&&copy.Enabled;details.Visible=logging;log.Text=logging?"К тексту":"Журнал";
+  names.Visible=names.Enabled;copy.Visible=copy.Enabled;folder.Visible=saveAs.Visible=ready;log.Visible=busy||details.TextLength>0||logging;
   Invalidate(true);
  }
  void SetBusy(bool busy){
@@ -295,7 +387,7 @@ sealed class MainForm:Form {
 
  protected override void OnPaint(PaintEventArgs e){
   base.OnPaint(e);if(log==null||end<=top)return;
-  var g=e.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;
+  var g=e.Graphics;g.ScaleTransform(scale,scale);g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;g.SmoothingMode=SmoothingMode.AntiAlias;
   int w=(int)(ClientSize.Width/scale);
   if(e.ClipRectangle.Top<P(108)){
    using(var b=new SolidBrush(Hex("101c2b")))g.FillRectangle(b,0,0,w+1,108);
@@ -317,7 +409,7 @@ sealed class MainForm:Form {
   Txt(g,"Язык записи",44,(int)(lang.Top/scale)-24,280,22,14,dim,true);
   Txt(g,"Модель Whisper",44,(int)(models.Top/scale)-24,280,22,14,dim,true);
   int mid=top+146;
-  if(peaks==null)Txt(g,"Волна появится при обработке",44,mid-15,280,30,13,dim,false,true);
+  if(peaks==null)Txt(g,input.Text==""?"MP4, MKV, MOV, MP3, WAV и другие":"Аудиодорожка появится после запуска",44,mid-15,280,30,13,dim,false,true);
   else for(int i=0;i<peaks.Length;i++){
    float t=i/(peaks.Length-1f),a=1+(float)peaks[i]*18;
    using(var p=new Pen(Mix(mint,violet,t),2)){p.StartCap=p.EndCap=LineCap.Round;g.DrawLine(p,46+t*275,mid-a,46+t*275,mid+a);}
@@ -329,7 +421,7 @@ sealed class MainForm:Form {
   }
   if(!logging&&!copy.Enabled){
    int y=(top+end)/2-12;
-   Txt(g,"\uE9D9",right,y-69,w-right-24,56,40,mint,false,true,"Segoe MDL2 Assets");
+   Glyph(g,"wave",(right+w-24)/2-23,y-67,46,mint);
    Txt(g,cancellation!=null?"Идёт обработка…":result==null?"Здесь появится текст":"Речь не обнаружена",right,y-6,w-right-24,34,21,ink,true,true);
    Txt(g,"Запись обрабатывается на вашем компьютере",right,y+30,w-right-24,26,15,dim,false,true);
   }

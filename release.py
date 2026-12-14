@@ -8,10 +8,10 @@ import json
 root = Path(__file__).resolve().parent
 output = root / 'dist'
 output.mkdir(exist_ok=True)
-name = 'MeetingText-1.2.0-Portable-win-x64.zip'
+name = 'MeetingText-1.2.1-Portable-win-x64.zip'
 pins = json.loads((root / 'release-files.json').read_text(encoding='utf-8'))
 files = ['MeetingText.exe', 'MeetingText.exe.config', 'LICENSE.txt', 'README.md',
-         'README.en.md', 'THIRD-PARTY-NOTICES.txt', 'licenses/SharpZipLib.txt', *pins]
+         'README.en.md', 'THIRD-PARTY-NOTICES.txt', 'licenses/SharpZipLib.txt','licenses/Manrope.txt','fonts/MeetingSans-Regular.ttf','fonts/MeetingSans-Bold.ttf', *pins]
 
 def digest(path):
     with path.open('rb') as f:
