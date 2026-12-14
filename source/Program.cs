@@ -242,9 +242,10 @@ sealed class MainForm:Form {
  }
  void RenderText(){
   if(result==null)return;
-  int pos=transcript.SelectionStart;
+  var handle=transcript.Handle; int pos=transcript.SelectionStart;
   if(result.Speakers==null){transcript.Text=result.Text;transcript.SelectAll();transcript.SelectionColor=ink;}
   else {try{transcript.Rtf=result.Speakers.Styled(ink,dim,mint,violet);}catch(ArgumentException){transcript.Text=result.Text;}}
+  if(transcript.TextLength==0)transcript.Text=result.Text;
   transcript.Select(Math.Min(pos,transcript.TextLength),0);transcript.ScrollToCaret();
  }
  void Tick(object sender,EventArgs e){
