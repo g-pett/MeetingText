@@ -8,13 +8,20 @@ Turn a meeting recording into a transcript on your Windows PC. Drop in a video, 
 > [00:00:12] Anna: When can we show the prototype?  
 > [00:00:16] Ivan: Tuesday afternoon.
 
-The waveform appears after audio extraction. Switch themes in the top right corner. Your choice is saved in theme.txt beside the executable.
+## New in 1.3.0
+
+- Choose Быстро (Base), Баланс (Small) or Высокая точность (Medium).
+- The animated wave shows estimated progress across stages. Pause the animation independently or minimize the window to stop drawing it.
+- Click a timestamp or seek on the player waveform. История reopens previous results. Replay needs the original recording in its original location or a saved WAV.
+- Select system, light or dark mode. The choice is stored in theme.txt. Fonts load locally for the app only.
+
+To update, close MeetingText and merge the extracted MeetingText folder into the previous folder. Keep your existing bin, models and results.
 
 ## Quick start
 
 The desktop interface is in Russian. The labels below match the buttons in the app.
 
-1. Open **Releases** on the project page. Download **MeetingText-1.2.1-Portable-win-x64.zip** and extract the entire folder to a writable location.
+1. Open **Releases** on the project page. Download **MeetingText-1.3.0-Portable-win-x64.zip** and extract the entire folder to a writable location.
 2. Launch **MeetingText.exe**. Drag in an MP4, MKV, MOV, MP3 or WAV file, or use **Выбрать файл** (Choose file).
 3. Select **English**, **Русский** (Russian) or **Автоопределение** (Detect language). To add speaker labels, check **Разделять по говорящим** and select **Авто** or a speaker count.
 4. Click **Расшифровать** (Transcribe). On first use, allow the app to download the required components from GitHub.
@@ -36,6 +43,8 @@ Once the required files are present, transcription works offline. To move your s
 ## Output and privacy
 
 Each job gets its own directory. **transcript.txt** contains UTF-8 text with optional speaker labels and timestamps. **transcript.srt** contains subtitles without names. You can also keep **audio.wav**. Allow about 115 MB of temporary storage per hour of audio.
+
+The local history.tsv lists up to 100 input and output paths. The default results folder is also scanned on startup. A temporary WAV in temp is removed when you switch recordings or exit normally. A crash can leave temporary audio behind. Never share a populated app folder publicly.
 
 MeetingText processes recordings locally. You choose whether to share a transcript with another service. Keep private recordings and transcripts out of public issues.
 

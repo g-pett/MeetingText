@@ -8,7 +8,7 @@ import json
 root = Path(__file__).resolve().parent
 output = root / 'dist'
 output.mkdir(exist_ok=True)
-name = 'MeetingText-1.2.1-Portable-win-x64.zip'
+name = 'MeetingText-1.3.0-Portable-win-x64.zip'
 pins = json.loads((root / 'release-files.json').read_text(encoding='utf-8'))
 files = ['MeetingText.exe', 'MeetingText.exe.config', 'LICENSE.txt', 'README.md',
          'README.en.md', 'THIRD-PARTY-NOTICES.txt', 'licenses/SharpZipLib.txt','licenses/Manrope.txt','fonts/MeetingSans-Regular.ttf','fonts/MeetingSans-Bold.ttf', *pins]
@@ -25,7 +25,7 @@ compiler = Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.
 subprocess.run([str(compiler),'/nologo','/target:winexe','/platform:x64','/optimize+','/utf8output',
     '/out:MeetingText.exe','/win32manifest:source\\app.manifest','/win32icon:source\\app.ico',
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Net.Http.dll','/reference:System.IO.Compression.dll', *map(str,sorted((root/'source/SharpZipLib').glob('*.cs'))),
-    'source\\Components.cs','source\\Speakers.cs','source\\Program.cs','source\\Transcriber.cs'],cwd=root,check=True)
+    'source\\Desktop.cs','source\\Components.cs','source\\Speakers.cs','source\\Program.cs','source\\Transcriber.cs'],cwd=root,check=True)
 archive = output/name
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
     for member in files:

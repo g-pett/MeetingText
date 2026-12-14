@@ -16,6 +16,28 @@ public sealed class Dialogue {
   var t=TimeSpan.FromSeconds(seconds);
   return ((int)t.TotalHours).ToString("00")+t.ToString(@"\:mm\:ss");
  }
+ public static Dialogue FromText(string text){
+  var d=new Dialogue();var names=new List<string>();
+  foreach(string line in text.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
+   var m=Regex.Match(line,@"^\[(\d\d:\d\d:\d\d)\] (.+?): (.*)$");
+   TimeSpan stamp;
+   if(!m.Success||!TimeSpan.TryParseExact(m.Groups[1].Value,@"hh\:mm\:ss",null,out stamp))return null;
+   string name=m.Groups[2].Value;
+   if(!names.Contains(name))names.Add(name);
+   d.turns.Add(new Turn{Start=stamp.TotalSeconds,Id=names.IndexOf(name),Words=m.Groups[3].Value});
+  }
+  d.Names=names.ToArray();return names.Count==0?null:d;
+ }
+ public static string Timed(string path,string fallback){
+  try{
+   var b=new StringBuilder();
+   foreach(Match m in Regex.Matches(File.ReadAllText(path),@"(?m)^(\d\d:\d\d:\d\d)[,.]\d+ --> [^\n]+\n((?:[^\r\n]+(?:\r?\n|$))+)")){
+    b.Append(m.Groups[1].Value).Append("   ").AppendLine(m.Groups[2].Value.Trim()).AppendLine();
+   }
+   if(b.Length>0)return b.ToString();
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  return fallback;
+ }
  public string Styled(params Color[] palette) {
   var b=new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Meeting Sans;}{\f1 Consolas;}}{\colortbl;");
   foreach(var c in palette)b.Append(@"\red"+c.R+@"\green"+c.G+@"\blue"+c.B+";");

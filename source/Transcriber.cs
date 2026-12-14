@@ -18,7 +18,7 @@ namespace MeetingText
         public string InputPath, OutputDirectory, ModelId = "base", Language = "ru";
         public bool SaveAudio, Separate; public int Count;
     }
-    public class TranscriptionResult { public Dialogue Speakers; public string TextPath, SrtPath, AudioPath, Text; }
+    public class TranscriptionResult { public Dialogue Speakers; public string TemporaryAudio; public string TextPath, SrtPath, AudioPath, Text; }
     public class ProgressUpdate { public string Stage, Message; public int Percent; public double[] Peaks; public string Duration; }
     public sealed class Transcriber
     {
@@ -148,7 +148,7 @@ namespace MeetingText
                 if (recognition.ExitCode != 0 || !File.Exists(rawText) || !File.Exists(rawSrt))
                     throw new InvalidOperationException("Распознавание не завершилось. Попробуйте модель base и закройте другие тяжёлые приложения.\r\n\r\n" + recognition.Diagnostics);
                 token.ThrowIfCancellationRequested();
-                Report(progress, "Сохранение", -1, "Сохраняю текст и таймкоды…");
+
                 string text = CleanText(File.ReadAllText(rawText, Encoding.UTF8));
                 string srt = File.ReadAllText(rawSrt, Encoding.UTF8);
                 Dialogue dialogue=null;
@@ -168,6 +168,7 @@ namespace MeetingText
                     dialogue=Dialogue.Align(lines,srt);
                     text=dialogue.Render(); srt=dialogue.Subtitles();
                 }
+                Report(progress, "Сохранение", -1, "Сохраняю текст и таймкоды…");
                 string safeName = SafeName(Path.GetFileNameWithoutExtension(input));
                 published = Path.Combine(outputRoot, safeName + "_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "_" + jobId.Substring(0, 8));
                 Directory.CreateDirectory(published);
@@ -182,9 +183,14 @@ namespace MeetingText
                     await CopyFileAsync(audio, audioPath, token).ConfigureAwait(false);
                 }
                 token.ThrowIfCancellationRequested();
+                string preview=null;
+                if(options.Preview && !options.SaveAudio){
+                    preview=Path.Combine(root,"temp",jobId+".wav");
+                    File.Move(audio,preview);
+                }
                 completed = true;
                 Report(progress, "Готово", 100, text.Length == 0 ? "Речь не обнаружена. Созданы пустые файлы результата." : "Готово. Текст сохранён.");
-                return new TranscriptionResult { Speakers=dialogue, TextPath = txtPath, SrtPath = srtPath, AudioPath = audioPath, Text = text };
+                return new TranscriptionResult { TemporaryAudio=preview, Speakers=dialogue, TextPath = txtPath, SrtPath = srtPath, AudioPath = audioPath, Text = text };
             }
             catch (OperationCanceledException) { throw; }
             catch (UnauthorizedAccessException ex)
@@ -196,6 +202,20 @@ namespace MeetingText
                 TryDeleteDirectory(job);
                 if (!completed && published != null) TryDeleteDirectory(published);
             }
+        }
+        internal async Task<string> Replay(string input,CancellationToken token){
+            string folder=Path.Combine(root,"temp");
+            Directory.CreateDirectory(folder);
+            string path=Path.Combine(folder,Guid.NewGuid().ToString("N")+".wav");
+            try{
+                var status=await RunProcessAsync(Path.Combine(root,"bin","ffmpeg.exe"),
+                    new[]{"-nostdin","-loglevel","error","-protocol_whitelist","file,pipe","-i",input,
+                          "-map","0:a:0","-vn","-ac","1","-ar","16000","-c:a","pcm_s16le",path},
+                    delegate(string line,bool err){},token).ConfigureAwait(false);
+                if(status.ExitCode!=0)throw new IOException("Не удалось открыть аудио исходной записи.");
+                token.ThrowIfCancellationRequested();
+                return path;
+            }catch{try{File.Delete(path);}catch(IOException){} throw;}
         }
         private async Task EnsureModelAsync(string id, IProgress<ProgressUpdate> progress, CancellationToken token)
         {
@@ -392,7 +412,7 @@ namespace MeetingText
         }
         // FFmpeg emits mono PCM16 at 16 kHz. Sample short windows across the track
         // so the preview reads at most ~2 MB even for multi-hour recordings.
-        static void PreviewAudio(string path,IProgress<ProgressUpdate> progress,CancellationToken token) {
+        internal static void PreviewAudio(string path,IProgress<ProgressUpdate> progress,CancellationToken token) {
             using(var f=File.OpenRead(path))
             using(var reader=new BinaryReader(f)){
                 f.Position=12;
