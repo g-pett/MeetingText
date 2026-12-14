@@ -1,8 +1,11 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Diagnostics;
+using System.IO.Compression;
+using System.Collections.Generic;
+using System.Text;
+using ICSharpCode.SharpZipLib.BZip2;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Security.Cryptography;
@@ -25,10 +28,11 @@ internal static class Components {
    if(p.Skip(4).All(x=>File.Exists(Path.Combine(dest,Path.GetFileName(x))))) continue;
    Directory.CreateDirectory(dest);
    string file=Path.Combine(job,Path.GetFileName(p[1]));
+   bool downloaded=false;
    try {
     ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
     using(var client=new HttpClient()){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.1.1");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.1.2");
      if(progress!=null) progress.Report(new ProgressUpdate{Stage="Загрузка",Percent=-1,Message="Загрузка с GitHub • "+p[0]});
      using(var response=await client.GetAsync(p[1],HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false)){
       response.EnsureSuccessStatusCode();
@@ -47,30 +51,76 @@ internal static class Components {
       }
      }
     }
+    downloaded=true;
+    if(progress!=null) progress.Report(new ProgressUpdate{Stage="Проверка",Percent=-1,Message="Проверка и распаковка • "+p[0]});
     await Task.Run(()=>Install(file,dest,p,token),token).ConfigureAwait(false);
    }catch(Exception ex){
     token.ThrowIfCancellationRequested();
-    throw new IOException("Не удалось подготовить "+p[0]+". Проверьте доступ к GitHub и повторите попытку. "+ex.Message,ex);
+    string reason=downloaded ? "Не удалось распаковать или сохранить "+p[0]+". " : "Не удалось загрузить "+p[0]+". ";
+    string hint=p[0]=="FFmpeg" ? "" : " Для обычной расшифровки снимите галочку «Разделять по говорящим».";
+    throw new IOException(reason+ex.Message+hint,ex);
    }
   }
  }
  static void Install(string file,string dest,string[] p,CancellationToken token) {
   using(var sha=SHA256.Create()) using(var s=File.OpenRead(file))
    if(!string.Equals(BitConverter.ToString(sha.ComputeHash(s)).Replace("-",""),p[2],StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Ошибка SHA256.");
+  // Only process pinned archives after SHA256 verification. Archive names
+  // are matched exactly, and never used as destination paths.
   string dir=Path.GetDirectoryName(file);
-  if(!file.EndsWith(".onnx")){
-   var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"tar.exe"),"-xf "+Path.GetFileName(file)+" "+string.Join(" ",p.Skip(4)));
-   start.WorkingDirectory=dir;start.UseShellExecute=false;start.CreateNoWindow=true;
-   using(var child=Process.Start(start)){
-    using(token.Register(()=>{try{child.Kill();}catch(InvalidOperationException){}})) child.WaitForExit();
-    token.ThrowIfCancellationRequested();
-    if(child.ExitCode!=0) throw new IOException("Ошибка распаковки tar.exe.");
+  var wanted=new HashSet<string>(p.Skip(4),StringComparer.Ordinal);
+  if(file.EndsWith(".zip")){
+   using(var stream=File.OpenRead(file))
+   using(var zip=new ZipArchive(stream,ZipArchiveMode.Read)){
+    foreach(string name in wanted){
+     var entry=zip.GetEntry(name);
+     if(entry==null) throw new InvalidDataException("Нет файла "+name);
+     using(var input=entry.Open())
+     using(var output=File.Create(Path.Combine(dir,Path.GetFileName(name))))
+      Transfer(input,output,entry.Length,token);
+    }
+   }
+  } else if(file.EndsWith(".tar.bz2")){
+   using(var stream=File.OpenRead(file))
+   using(var tar=new BZip2InputStream(stream)){
+    byte[] header=new byte[512];
+    while(wanted.Count>0){
+     int pos=0;
+     while(pos<header.Length){
+      token.ThrowIfCancellationRequested();
+      int read=tar.Read(header,pos,header.Length-pos);
+      if(read==0) throw new EndOfStreamException();
+      pos+=read;
+     }
+     if(header[0]==0) throw new InvalidDataException("Нет файла "+wanted.First());
+     string name=Encoding.ASCII.GetString(header,0,100).TrimEnd('\0');
+     string prefix=Encoding.ASCII.GetString(header,345,155).TrimEnd('\0');
+     if(prefix.Length>0) name=prefix+"/"+name;
+     long size=Convert.ToInt64(Encoding.ASCII.GetString(header,124,12).Trim(' ','\0'),8);
+     if((header[156]==0 || header[156]=='0') && wanted.Remove(name)){
+      using(var output=File.Create(Path.Combine(dir,Path.GetFileName(name))))
+       Transfer(tar,output,size,token);
+     } else Transfer(tar,Stream.Null,size,token);
+     Transfer(tar,Stream.Null,(512-size%512)%512,token);
+    }
    }
   }
   foreach(var member in p.Skip(4)){
    token.ThrowIfCancellationRequested();
-   string target=Path.Combine(dest,Path.GetFileName(member));
-   if(!File.Exists(target)) File.Move(Path.Combine(dir,member),target);
+   string name=Path.GetFileName(member);
+   string target=Path.Combine(dest,name);
+   if(!File.Exists(target)) File.Move(Path.Combine(dir,name),target);
+  }
+ }
+ static void Transfer(Stream input,Stream output,long left,CancellationToken token){
+  if(left==0) return;
+  byte[] buffer=new byte[(int)Math.Min(65536,left)];
+  while(left>0){
+   token.ThrowIfCancellationRequested();
+   int n=input.Read(buffer,0,(int)Math.Min(buffer.Length,left));
+   if(n==0) throw new EndOfStreamException("Архив обрывается раньше ожидаемого.");
+   output.Write(buffer,0,n);
+   left-=n;
   }
  }
 }

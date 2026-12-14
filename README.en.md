@@ -12,7 +12,7 @@ Turn a meeting recording into a transcript on your Windows PC. Drop in a video, 
 
 The desktop interface is in Russian. The labels below match the buttons in the app.
 
-1. Open **Releases** on the project page. Download **MeetingText-1.1.1-Portable-win-x64.zip** and extract the entire folder to a writable location.
+1. Open **Releases** on the project page. Download **MeetingText-1.1.2-Portable-win-x64.zip** and extract the entire folder to a writable location.
 2. Launch **MeetingText.exe**. Drag in an MP4, MKV, MOV, MP3 or WAV file, or use **Выбрать файл** (Choose file).
 3. Select **English**, **Русский** (Russian) or **Автоопределение** (Detect language). To add speaker labels, check **Разделять по говорящим** and select **Авто** or a speaker count.
 4. Click **Расшифровать** (Transcribe). On first use, allow the app to download the required components from GitHub.
@@ -20,7 +20,7 @@ The desktop interface is in Russian. The labels below match the buttons in the a
 
 ## Requirements and downloads
 
-Windows 10 version 1803 or later or Windows 11, x64, .NET Framework 4.8, Windows tar.exe and [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). You may need to install the runtime if it is missing.
+Windows 10 version 1803 or later or Windows 11, x64, .NET Framework 4.8, and [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe). You may need to install the runtime if it is missing.
 
 | Component | Availability |
 | --- | --- |

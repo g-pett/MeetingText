@@ -1,4 +1,4 @@
-MeetingText 1.1.1 | Component notices • Сведения о компонентах
+MeetingText 1.1.2 | Component notices • Сведения о компонентах
 2026-12-13
 
 The MIT license in LICENSE.txt applies to MeetingText's original code only.
@@ -54,10 +54,14 @@ https://huggingface.co/ggerganov/whisper.cpp
 
 SYSTEM PREREQUISITES • СИСТЕМНЫЕ КОМПОНЕНТЫ
 
-Windows, tar.exe, .NET Framework 4.8 and Microsoft Visual C++ x64 runtime
+Windows, .NET Framework 4.8 and Microsoft Visual C++ x64 runtime
 are provided separately under their own terms. No Microsoft runtime DLLs
 or installers are redistributed by this release.
 Системные библиотеки Microsoft не входят в ZIP. При необходимости установите
 Visual C++ x64 напрямую с сайта Microsoft.
 https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
 https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+SharpZipLib 1.4.2, BZip2 decoder and CRC source subset (C# 5 compatibility edits). MIT.
+https://github.com/icsharpcode/SharpZipLib/tree/v1.4.2
+See licenses/SharpZipLib.txt.

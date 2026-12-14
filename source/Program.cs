@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("MeetingText — Встреча в текст")]
-[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyVersion("1.1.2.0")]
 namespace MeetingText {
 static class Program {
  [STAThread] static int Main(string[] args) {
@@ -109,7 +109,7 @@ sealed class MainForm:Form {
   var tabs=new TabControl {Dock=DockStyle.Fill,Margin=Padding.Empty}; var textTab=new TabPage("Текст расшифровки"); var logTab=new TabPage("Ход обработки");
   ConfigureText(transcript); transcript.Font=new Font("Segoe UI",11F); ConfigureText(details); details.Font=new Font("Consolas",9F);
   textTab.Padding=new Padding(8); logTab.Padding=new Padding(8); textTab.Controls.Add(transcript); logTab.Controls.Add(details); tabs.TabPages.Add(textTab); tabs.TabPages.Add(logTab); resultsArea.Controls.Add(tabs,0,1); layout.Controls.Add(resultsArea,0,5);
-  var footer=LabelOf("Локально на компьютере  ·  Без аккаунта  ·  TXT + SRT с таймкодами  ·  MeetingText 1.1.1",false); footer.ForeColor=muted; footer.Font=new Font("Segoe UI",9F); footer.Padding=new Padding(26,0,0,0); layout.Controls.Add(footer,0,6);
+  var footer=LabelOf("Локально на компьютере  ·  Без аккаунта  ·  TXT + SRT с таймкодами  ·  MeetingText 1.1.2",false); footer.ForeColor=muted; footer.Font=new Font("Segoe UI",9F); footer.Padding=new Padding(26,0,0,0); layout.Controls.Add(footer,0,6);
   tips.SetToolTip(model,"Недостающие модели скачиваются один раз. Скорость зависит от процессора."); tips.SetToolTip(saveAudio,"Моно WAV 16 кГц рядом с текстом. Около 115 МБ на час записи."); tips.SetToolTip(destination,"Каждая запись сохраняется в отдельную подпапку.");
   timer.Interval=1000; timer.Tick+=delegate {elapsed.Text=watch.Elapsed.ToString(@"hh\:mm\:ss");}; FormClosing+=OnFormClosing; UpdateModelInfo();
  }
