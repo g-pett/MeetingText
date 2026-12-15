@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -39,7 +39,7 @@ public sealed class Dialogue {
   return fallback;
  }
  public string Styled(params Color[] palette) {
-  var b=new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Meeting Sans;}{\f1 Consolas;}}{\colortbl;");
+  var b=new StringBuilder(@"{\rtf1\ansi\deff0{\fonttbl{\f0 Meeting UI;}{\f1 Consolas;}}{\colortbl;");
   foreach(var c in palette)b.Append(@"\red"+c.R+@"\green"+c.G+@"\blue"+c.B+";");
   b.Append(@"}\viewkind4\uc1 ");
   foreach(var t in turns){
@@ -57,6 +57,9 @@ public sealed class Dialogue {
    else if(c=='\\'||c=='{'||c=='}')b.Append('\\').Append(c);
    else b.Append(c<' '?' ':c);
   }
+ }
+ internal void Correct(Func<string,string> fix){
+  foreach(var t in turns)t.Words=fix(t.Words);
  }
  public string Render() {
   var b=new StringBuilder();

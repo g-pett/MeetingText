@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -19,7 +19,23 @@ namespace MeetingText
         public bool SaveAudio, Separate; public int Count;
     }
     public class TranscriptionResult { public Dialogue Speakers; public string TemporaryAudio; public string TextPath, SrtPath, AudioPath, Text; }
-    public class ProgressUpdate { public string Stage, Message; public int Percent; public double[] Peaks; public string Duration; }
+    public class ProgressUpdate { public string Stage, Message; public int Percent; public string FileLabel,Amount; public double[] Peaks; public string Duration; }
+    internal sealed class DownloadPlan {
+        readonly IProgress<ProgressUpdate> progress;
+        long total,completed,size;
+        string name;
+        internal DownloadPlan(long bytes,IProgress<ProgressUpdate> sink){total=bytes;progress=sink;}
+        internal void Start(string file,long bytes){name=file;size=bytes;total=Math.Max(total,completed+bytes);Report(0);}
+        internal static string MB(long bytes){return (bytes/1000000.0).ToString("0.0")+" МБ";}
+        internal void Report(long bytes){
+            if(progress==null||total==0)return;
+            long done=completed+Math.Min(size,bytes);
+            int pct=(int)(done*100/total);
+            string amount=MB(done)+" из "+MB(total)+"   ·   осталось "+MB(total-done);
+            progress.Report(new ProgressUpdate{Stage="Загрузка",Percent=pct,FileLabel=name,Amount=amount,Message=name+"   ·   "+pct+" %   ·   "+amount});
+        }
+        internal void Finish(long bytes){Report(bytes);completed+=size;}
+    }
     public sealed class Transcriber
     {
         private readonly string root;
@@ -30,6 +46,7 @@ namespace MeetingText
         {
             { "base", new ModelInfo(147951465L, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe") },
             { "small", new ModelInfo(487601967L, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b") },
+            { "large-v3-turbo", new ModelInfo(1624555275L, "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69") },
             { "medium", new ModelInfo(1533763059L, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208") }
         };
         public Transcriber(string root)
@@ -43,10 +60,14 @@ namespace MeetingText
             token.ThrowIfCancellationRequested();
             if (String.IsNullOrWhiteSpace(options.InputPath) || !File.Exists(options.InputPath))
                 throw new InvalidOperationException("Файл не найден. Выберите существующую запись видео или аудио.");
-            if (!Models.ContainsKey(options.ModelId ?? "")) throw new InvalidOperationException("Выберите модель base, small или medium.");
+            if (!Models.ContainsKey(options.ModelId ?? "")) throw new InvalidOperationException("Выберите модель base, small, medium или large-v3-turbo.");
             if (options.Language != "ru" && options.Language != "en" && options.Language != "auto")
                 throw new InvalidOperationException("Выберите русский, английский язык или автоопределение.");
             if (String.IsNullOrWhiteSpace(options.OutputDirectory)) throw new InvalidOperationException("Выберите папку для результата.");
+            Components.CheckFolders(root);
+            string terms = Glossary.Read(root);
+            string prompt = Glossary.Prompt(terms);
+            var correct = Glossary.Corrector(terms);
             string input = Path.GetFullPath(options.InputPath);
             string outputRoot = Path.GetFullPath(options.OutputDirectory);
             string ffmpeg = Path.Combine(root, "bin", "ffmpeg.exe");
@@ -65,8 +86,10 @@ namespace MeetingText
                 string probe = Path.Combine(outputRoot, ".meetingtext-write-" + jobId);
                 using (File.Create(probe)) { }
                 File.Delete(probe);
-                await Components.Ensure(root,job,options.Separate,progress,token).ConfigureAwait(false);
-                await EnsureModelAsync(options.ModelId, progress, token).ConfigureAwait(false);
+                var plan=new DownloadPlan(RequiredBytes(root,options.Separate,options.ModelId),progress);
+                await Components.Ensure(root,job,options.Separate,plan,progress,token).ConfigureAwait(false);
+                await Components.CheckTools(root,options.Separate,token).ConfigureAwait(false);
+                await EnsureModelAsync(options.ModelId, plan, progress, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 Report(progress, "Аудио", -1, "Извлекаю звук из записи…");
                 double duration = 0;
@@ -119,38 +142,42 @@ namespace MeetingText
                 string relativePrefix = Path.Combine(relativeJob, "transcript");
                 int lastTextPercent = -1;
                 object textProgressLock = new object();
-                ProcessResult recognition = await RunProcessAsync(whisper, new[] {
-                    "-m", Path.Combine("models", "ggml-" + options.ModelId + ".bin"),
-                    "-f", audioRelative, "-l", options.Language, "-otxt", "-osrt", "-of", relativePrefix,
-                    "-ml", options.Separate ? "1" : "0", "-sow", "-pp", "-ng", "-t", Math.Max(1, Math.Min(8, Environment.ProcessorCount)).ToString(CultureInfo.InvariantCulture)
-                }, delegate(string line, bool isError)
-                {
-                    Match match = WhisperProgress.Match(line);
-                    if (match.Success)
+                string rawText = Path.Combine(job, "transcript.txt");
+                string rawSrt = Path.Combine(job, "transcript.srt");
+                bool silent=await Task.Run(()=>IsSilent(audio,token),token).ConfigureAwait(false);
+                if(!silent){
+                    var arguments = new List<string> {
+                        "-m", Path.Combine("models", "ggml-" + options.ModelId + ".bin"),
+                        "-f", audioRelative, "-l", options.Language, "-otxt", "-osrt", "-of", relativePrefix,
+                        "-ml", options.Separate ? "1" : "0", "-sow", "-pp", "-ng", "-t", Math.Max(1, Math.Min(8, Environment.ProcessorCount)).ToString(CultureInfo.InvariantCulture)
+                    };
+                    if(prompt.Length!=0)arguments.AddRange(new[]{"--prompt",prompt,"--carry-initial-prompt"});
+                    ProcessResult recognition = await RunProcessAsync(whisper, arguments.ToArray(), delegate(string line, bool isError)
                     {
-                        int percent;
-                        if (Int32.TryParse(match.Groups[1].Value, out percent))
+                        Match match = WhisperProgress.Match(line);
+                        if (match.Success)
                         {
-                            percent = Math.Max(0, Math.Min(100, percent));
-                            lock (textProgressLock)
+                            int percent;
+                            if (Int32.TryParse(match.Groups[1].Value, out percent))
                             {
-                                if (percent != lastTextPercent)
+                                percent = Math.Max(0, Math.Min(100, percent));
+                                lock (textProgressLock)
                                 {
-                                    lastTextPercent = percent;
-                                    Report(progress, "Текст", percent, "Распознаю речь: " + percent + "%");
+                                    if (percent != lastTextPercent)
+                                    {
+                                        lastTextPercent = percent;
+                                        Report(progress, "Текст", percent, "Распознаю речь: " + percent + "%");
+                                    }
                                 }
                             }
                         }
-                    }
-                }, token).ConfigureAwait(false);
-                string rawText = Path.Combine(job, "transcript.txt");
-                string rawSrt = Path.Combine(job, "transcript.srt");
-                if (recognition.ExitCode != 0 || !File.Exists(rawText) || !File.Exists(rawSrt))
-                    throw new InvalidOperationException("Распознавание не завершилось. Попробуйте модель base и закройте другие тяжёлые приложения.\r\n\r\n" + recognition.Diagnostics);
-                token.ThrowIfCancellationRequested();
-
-                string text = CleanText(File.ReadAllText(rawText, Encoding.UTF8));
-                string srt = File.ReadAllText(rawSrt, Encoding.UTF8);
+                    }, token).ConfigureAwait(false);
+                    if (recognition.ExitCode != 0 || !File.Exists(rawText) || !File.Exists(rawSrt))
+                        throw new InvalidOperationException("Распознавание не завершилось. Попробуйте модель base и закройте другие тяжёлые приложения.\r\n\r\n" + recognition.Diagnostics);
+                    token.ThrowIfCancellationRequested();
+                }
+                string text = silent?"":CleanText(File.ReadAllText(rawText, Encoding.UTF8));
+                string srt = silent?"":File.ReadAllText(rawSrt, Encoding.UTF8);
                 Dialogue dialogue=null;
                 if(options.Separate && text.Length>0) {
                     if(options.Count<0 || options.Count>50) throw new InvalidOperationException("Укажите от 1 до 50 участников или выберите Авто.");
@@ -166,7 +193,11 @@ namespace MeetingText
                         },token).ConfigureAwait(false);
                     if(run.ExitCode!=0) throw new InvalidOperationException("Ошибка разделения голосов. Проверьте папки bin и models или отключите разделение. "+run.Diagnostics);
                     dialogue=Dialogue.Align(lines,srt);
+                    dialogue.Correct(correct);
                     text=dialogue.Render(); srt=dialogue.Subtitles();
+                } else if(terms.Length>0) {
+                    text=correct(text);
+                    srt=Glossary.CorrectSrt(srt,correct);
                 }
                 Report(progress, "Сохранение", -1, "Сохраняю текст и таймкоды…");
                 string safeName = SafeName(Path.GetFileNameWithoutExtension(input));
@@ -204,10 +235,12 @@ namespace MeetingText
             }
         }
         internal async Task<string> Replay(string input,CancellationToken token){
+            Components.CheckFolders(root);
             string folder=Path.Combine(root,"temp");
             Directory.CreateDirectory(folder);
             string path=Path.Combine(folder,Guid.NewGuid().ToString("N")+".wav");
             try{
+                await Components.CheckTools(root,false,token).ConfigureAwait(false);
                 var status=await RunProcessAsync(Path.Combine(root,"bin","ffmpeg.exe"),
                     new[]{"-nostdin","-loglevel","error","-protocol_whitelist","file,pipe","-i",input,
                           "-map","0:a:0","-vn","-ac","1","-ar","16000","-c:a","pcm_s16le",path},
@@ -217,7 +250,10 @@ namespace MeetingText
                 return path;
             }catch{try{File.Delete(path);}catch(IOException){} throw;}
         }
-        private async Task EnsureModelAsync(string id, IProgress<ProgressUpdate> progress, CancellationToken token)
+        internal static long RequiredBytes(string root,bool speakers,string id){
+            return Components.MissingBytes(root,speakers)+(File.Exists(Path.Combine(root,"models","ggml-"+id+".bin"))?0:Models[id].Size);
+        }
+        private async Task EnsureModelAsync(string id, DownloadPlan plan, IProgress<ProgressUpdate> progress, CancellationToken token)
         {
             ModelInfo info = Models[id];
             string directory = Path.Combine(root, "models");
@@ -231,7 +267,7 @@ namespace MeetingText
                 throw new InvalidOperationException("Файл модели повреждён: " + target + ". Удалите этот файл и повторите запуск: приложение скачает проверенную копию.");
             }
             string partial = target + "." + Guid.NewGuid().ToString("N") + ".part";
-            Report(progress, "Загрузка", 0, "Загружаю модель " + id + " (" + Math.Round(info.Size / 1048576.0) + " МБ). Это требуется один раз…");
+            plan.Start("Whisper "+id,info.Size);
             try
             {
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -248,7 +284,7 @@ namespace MeetingText
                         {
                             byte[] buffer = new byte[131072];
                             long received = 0;
-                            int lastPercent = -1;
+                            long lastReport = 0;
                             int count;
                             using (token.Register(delegate { try { source.Dispose(); } catch { } }))
                             {
@@ -257,11 +293,11 @@ namespace MeetingText
                                     await destination.WriteAsync(buffer, 0, count, token).ConfigureAwait(false);
                                     received += count;
                                     if (received > info.Size) throw new InvalidDataException("Размер модели не соответствует ожидаемому.");
-                                    int percent = Math.Min(100, (int)(received * 100L / info.Size));
-                                    if (percent != lastPercent)
+
+                                    if (received-lastReport>=524288 || received==info.Size)
                                     {
-                                        lastPercent = percent;
-                                        Report(progress, "Загрузка", percent, "Загрузка модели " + id + ": " + percent + "% (" + Math.Round(received / 1048576.0) + " МБ)");
+                                        lastReport = received;
+                                        plan.Report(received);
                                     }
                                 }
                             }
@@ -295,6 +331,9 @@ namespace MeetingText
             ProcessStartInfo start = new ProcessStartInfo(executable, JoinArguments(arguments));
             start.WorkingDirectory = root;
             start.UseShellExecute = false;
+            start.EnvironmentVariables["PATH"] = Environment.SystemDirectory;
+            start.EnvironmentVariables.Remove("GGML_BACKEND_PATH");
+            start.EnvironmentVariables.Remove("FFREPORT");
             start.CreateNoWindow = true;
             start.WindowStyle = ProcessWindowStyle.Hidden;
             start.RedirectStandardOutput = true;
@@ -351,6 +390,7 @@ namespace MeetingText
         }
         private static bool VerifyModel(string path, ModelInfo info, CancellationToken token)
         {
+            Components.CheckPath(path);
             if (new FileInfo(path).Length != info.Size) return false;
             using (SHA256 sha = SHA256.Create())
             using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576))
@@ -412,6 +452,27 @@ namespace MeetingText
         }
         // FFmpeg emits mono PCM16 at 16 kHz. Sample short windows across the track
         // so the preview reads at most ~2 MB even for multi-hour recordings.
+        // Called only on FFmpeg output, mono PCM16. Never classify quiet speech by volume.
+        private static bool IsSilent(string path,CancellationToken token){
+            using(var f=File.OpenRead(path))
+            using(var reader=new BinaryReader(f)){
+                f.Position=12;
+                while(f.Position+8<=f.Length){
+                    var tag=reader.ReadUInt32();long size=reader.ReadUInt32();
+                    if(tag!=0x61746164){f.Position+=size+(size&1);continue;}
+                    var buffer=new byte[65536];
+                    while(size>0){
+                        token.ThrowIfCancellationRequested();
+                        int n=f.Read(buffer,0,(int)Math.Min(buffer.Length,size));
+                        if(n==0)break;
+                        for(int i=0;i<n;i++)if(buffer[i]!=0)return false;
+                        size-=n;
+                    }
+                    return true;
+                }
+                return false;
+            }
+        }
         internal static void PreviewAudio(string path,IProgress<ProgressUpdate> progress,CancellationToken token) {
             using(var f=File.OpenRead(path))
             using(var reader=new BinaryReader(f)){
@@ -469,4 +530,3 @@ namespace MeetingText
         private sealed class ProcessResult { public int ExitCode; public string Diagnostics; }
     }
 }
-

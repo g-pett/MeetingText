@@ -14,5 +14,8 @@
   "bin/ggml-cpu-skylakex.dll": "1774714cf93621406ff35344b54715619a83242ae3e331e44d98a3b35ce801be",
   "bin/ggml-cpu-sse42.dll": "f060318772c4c2dbac312bbfff6ea700b85dbc502bb38585a7186d06d549301a",
   "bin/ggml-cpu-x64.dll": "4b4b05caba40d4309b5d710ef74c59ba190516b8489f27bdb1ba11ae33c6e9d3",
-  "bin/ggml.dll": "31fe18616d872af9b6134b47a6dff8072ae4ecbe5df0273f4f8dc36766c9db8e"
+  "bin/ggml.dll": "31fe18616d872af9b6134b47a6dff8072ae4ecbe5df0273f4f8dc36766c9db8e",
+  "fonts/MeetingUI-Bold.ttf": "0f2623ec8fc9540153f9dcb65410f036179654c88d45e5dfa2290eaa8e711849",
+  "fonts/MeetingUI-Regular.ttf": "572a378ea6b37e40bde2f34aca4fe10b25b393f6900f9fc9e51aab71e2366f71",
+  "fonts/MeetingUI-Display.ttf": "155d51091723cfa3ea796974c53b281cf2761722458cafeb56ae15a6b1c3aaaa"
 }

@@ -1,5 +1,5 @@
-MeetingText 1.3.0 | Component notices • Сведения о компонентах
-2026-12-14
+MeetingText 1.4.0 | Component notices • Сведения о компонентах
+2026-12-15
 
 The MIT license in LICENSE.txt applies to MeetingText's original code only.
 Лицензия MIT из LICENSE.txt относится к собственному коду MeetingText.
@@ -49,7 +49,7 @@ https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/titanet_small
 https://github.com/NVIDIA/NeMo/blob/main/LICENSE
 https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
 
-7. Whisper Base (if missing), Small and Medium. MIT, as in item 2.
+7. Whisper Base (if missing), Small, Medium and Large V3 Turbo. MIT, as in item 2.
 https://huggingface.co/ggerganov/whisper.cpp
 
 SYSTEM PREREQUISITES • СИСТЕМНЫЕ КОМПОНЕНТЫ
@@ -66,7 +66,8 @@ SharpZipLib 1.4.2, BZip2 decoder and CRC source subset (C# 5 compatibility edits
 https://github.com/icsharpcode/SharpZipLib/tree/v1.4.2
 See licenses/SharpZipLib.txt.
 
-Meeting Sans — static instances of Manrope (weights 475, 690), renamed for this app.
+Meeting UI and Meeting Display — renamed Manrope instances, weights 550, 650 and 750.
+Display advances adjusted for headings.
 Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
 SIL Open Font License 1.1 — licenses/Manrope.txt
 Шрифты созданы на основе Manrope и загружаются только для процесса MeetingText.
