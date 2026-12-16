@@ -60,8 +60,20 @@ internal static class Components {
     throw new IOException("Нарушена целостность "+relative+". Распакуйте проверенный архив в новую папку.");
   }
  }
- internal static Task CheckTools(string root,bool speakers,CancellationToken token){
-  return Task.Run(delegate{
+ // Keep verified files read-only until the last child process has exited.
+ internal sealed class ReadLocks : IDisposable {
+  readonly List<FileStream> held=new List<FileStream>();
+  internal void Hold(string path){
+   CheckPath(Path.GetDirectoryName(path));
+   CheckPath(path);
+   held.Add(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read));
+  }
+  public void Dispose(){
+   foreach(var file in held)file.Dispose();
+   held.Clear();
+  }
+ }
+ internal static void CheckLibraries(string root){
    foreach(string folder in new[]{root,Path.Combine(root,"bin")}){
     CheckPath(folder);
     foreach(string dll in Directory.EnumerateFiles(folder,"*.dll")){
@@ -69,11 +81,16 @@ internal static class Components {
       throw new IOException("Посторонняя библиотека: "+Path.GetFileName(dll)+". Распакуйте архив в новую папку.");
     }
    }
+ }
+ internal static Task CheckTools(string root,bool speakers,ReadLocks files,CancellationToken token){
+  return Task.Run(delegate{
+   CheckLibraries(root);
    foreach(string name in Trusted.Keys){
     token.ThrowIfCancellationRequested();
     if(name.StartsWith("fonts/"))continue;
     bool optional=name.StartsWith("bin/onnx")||name.StartsWith("bin/sherpa")||name.StartsWith("models/");
     if(optional&&!speakers&&!File.Exists(Path.Combine(root,name)))continue;
+    files.Hold(Path.Combine(root,name));
     Verify(root,name);
    }
   },token);
@@ -103,7 +120,7 @@ internal static class Components {
    try {
     ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
     using(var client=new HttpClient(new HttpClientHandler{UseCookies=false})){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.4.0");
+     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.4.1");
      plan.Start(p[0],Bytes[Array.IndexOf(Packages,p)]);
      using(var response=await client.GetAsync(p[1],HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false)){
       response.EnsureSuccessStatusCode();

@@ -6,8 +6,8 @@
 <p align="center">Перетащите видео или аудио в окно MeetingText. Получите текст с именами и таймкодами, проверьте реплики по записи и скопируйте их в ИИ.</p>
 
 <p align="center">
-  <a href="https://github.com/g-pett/MeetingText/releases/download/v1.4.0/MeetingText-1.4.0-Portable-win-x64.zip"><strong>↓ Скачать для Windows x64　·　Portable ZIP</strong></a>
- 　·　<a href="https://github.com/g-pett/MeetingText/releases/latest">v1.4.0</a>　·　<b>Русский</b>　·　<a href="README.en.md">English</a>
+  <a href="https://github.com/g-pett/MeetingText/releases/download/v1.4.1/MeetingText-1.4.1-Portable-win-x64.zip"><strong>↓ Скачать для Windows x64　·　Portable ZIP</strong></a>
+ 　·　<a href="https://github.com/g-pett/MeetingText/releases/latest">v1.4.1</a>　·　<b>Русский</b>　·　<a href="README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -70,7 +70,7 @@ MeetingText не загружает встречи в облако. Для пе�
 
 Используется первая аудиодорожка. Программа различает голоса в пределах одной встречи. Короткие ответы, одновременная речь, имена и термины стоит перепроверить. Длинные записи загружаются в память целиком.
 
-## Проверка сборки 1.4.0
+## Проверка сборки 1.4.1
 
 Сборка без цифровой подписи. Windows может предупредить о неизвестном издателе. При разработке антивирус остановил два вспомогательных тестовых приложения. Их нет в архиве. Причина срабатывания не подтверждена.
 

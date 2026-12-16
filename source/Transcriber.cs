@@ -79,6 +79,7 @@ namespace MeetingText
             string job = Path.Combine(root, relativeJob);
             string published = null;
             bool completed = false;
+            var files = new Components.ReadLocks();
             try
             {
                 Directory.CreateDirectory(job);
@@ -88,8 +89,8 @@ namespace MeetingText
                 File.Delete(probe);
                 var plan=new DownloadPlan(RequiredBytes(root,options.Separate,options.ModelId),progress);
                 await Components.Ensure(root,job,options.Separate,plan,progress,token).ConfigureAwait(false);
-                await Components.CheckTools(root,options.Separate,token).ConfigureAwait(false);
-                await EnsureModelAsync(options.ModelId, plan, progress, token).ConfigureAwait(false);
+                await Components.CheckTools(root,options.Separate,files,token).ConfigureAwait(false);
+                await EnsureModelAsync(options.ModelId, files, plan, progress, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 Report(progress, "Аудио", -1, "Извлекаю звук из записи…");
                 double duration = 0;
@@ -230,6 +231,7 @@ namespace MeetingText
             }
             finally
             {
+                files.Dispose();
                 TryDeleteDirectory(job);
                 if (!completed && published != null) TryDeleteDirectory(published);
             }
@@ -239,8 +241,9 @@ namespace MeetingText
             string folder=Path.Combine(root,"temp");
             Directory.CreateDirectory(folder);
             string path=Path.Combine(folder,Guid.NewGuid().ToString("N")+".wav");
+            using(var files=new Components.ReadLocks())
             try{
-                await Components.CheckTools(root,false,token).ConfigureAwait(false);
+                await Components.CheckTools(root,false,files,token).ConfigureAwait(false);
                 var status=await RunProcessAsync(Path.Combine(root,"bin","ffmpeg.exe"),
                     new[]{"-nostdin","-loglevel","error","-protocol_whitelist","file,pipe","-i",input,
                           "-map","0:a:0","-vn","-ac","1","-ar","16000","-c:a","pcm_s16le",path},
@@ -253,7 +256,7 @@ namespace MeetingText
         internal static long RequiredBytes(string root,bool speakers,string id){
             return Components.MissingBytes(root,speakers)+(File.Exists(Path.Combine(root,"models","ggml-"+id+".bin"))?0:Models[id].Size);
         }
-        private async Task EnsureModelAsync(string id, DownloadPlan plan, IProgress<ProgressUpdate> progress, CancellationToken token)
+        private async Task EnsureModelAsync(string id, Components.ReadLocks files, DownloadPlan plan, IProgress<ProgressUpdate> progress, CancellationToken token)
         {
             ModelInfo info = Models[id];
             string directory = Path.Combine(root, "models");
@@ -262,6 +265,7 @@ namespace MeetingText
             if (File.Exists(target))
             {
                 Report(progress, "Модель", -1, "Проверяю модель " + id + "…");
+                files.Hold(target);
                 bool valid = await Task.Run(delegate { return VerifyModel(target, info, token); }, token).ConfigureAwait(false);
                 if (valid) return;
                 throw new InvalidOperationException("Файл модели повреждён: " + target + ". Удалите этот файл и повторите запуск: приложение скачает проверенную копию.");
@@ -309,11 +313,10 @@ namespace MeetingText
                 bool downloadedValid = await Task.Run(delegate { return VerifyModel(partial, info, token); }, token).ConfigureAwait(false);
                 if (!downloadedValid) throw new InvalidDataException("Контрольная сумма модели не совпала. Повторите загрузку.");
                 token.ThrowIfCancellationRequested();
-                if (File.Exists(target))
-                {
-                    if (!VerifyModel(target, info, token)) throw new InvalidDataException("В папке models уже есть повреждённая модель. Удалите её и повторите запуск.");
-                }
-                else File.Move(partial, target);
+                if (!File.Exists(target)) File.Move(partial, target);
+                files.Hold(target);
+                if (!await Task.Run(()=>VerifyModel(target,info,token),token).ConfigureAwait(false))
+                    throw new InvalidDataException("Проверка установленной модели не пройдена.");
             }
             catch (Exception ex)
             {
@@ -346,6 +349,7 @@ namespace MeetingText
                 process.StartInfo = start;
                 try
                 {
+                    Components.CheckLibraries(root);
                     if (!process.Start()) throw new InvalidOperationException("Не удалось запустить компонент распознавания.");
                 }
                 catch (System.ComponentModel.Win32Exception ex)

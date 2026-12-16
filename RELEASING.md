@@ -10,13 +10,13 @@ Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml
 python release.py
 ~~~
 
-Проверьте распакованный архив на короткой записи с двумя голосами. В GitHub Releases создайте тег v1.4.0 на проверенном коммите. Добавьте ZIP и файл .sha256 из dist. Исходники GitHub упакует автоматически. Рабочую папку целиком не загружайте. В ней могут быть личные записи и зависимости, права на распространение которых требуют отдельной проверки.
+Проверьте распакованный архив на короткой записи с двумя голосами. В GitHub Releases создайте тег v1.4.1 на проверенном коммите. Добавьте ZIP и файл .sha256 из dist. Исходники GitHub упакует автоматически. Рабочую папку целиком не загружайте. В ней могут быть личные записи и зависимости, права на распространение которых требуют отдельной проверки.
 
 ## English
 
-Use a fresh Windows x64 checkout with Python 3.11+ and run the commands above. The release script compiles the app with the .NET Framework compiler, verifies pinned files and packages only the listed files. Test the extracted archive with a short two-speaker clip. Create a GitHub Release tagged v1.4.0 at the tested commit. Attach the ZIP and its .sha256 file from dist. GitHub generates source archives automatically. Keep populated working directories private, as they can contain recordings and separately licensed dependencies.
+Use a fresh Windows x64 checkout with Python 3.11+ and run the commands above. The release script compiles the app with the .NET Framework compiler, verifies pinned files and packages only the listed files. Test the extracted archive with a short two-speaker clip. Create a GitHub Release tagged v1.4.1 at the tested commit. Attach the ZIP and its .sha256 file from dist. GitHub generates source archives automatically. Keep populated working directories private, as they can contain recordings and separately licensed dependencies.
 
-## v1.4.0
+## v1.4.1
 
 **RU** Локальная расшифровка с разделением голосов для Windows x64. В архив входят Whisper Base и whisper.cpp. Первый запуск требует интернета для загрузки FFmpeg. Компоненты разделения скачиваются при первом использовании функции. Интерфейс на русском.
 

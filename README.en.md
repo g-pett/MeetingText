@@ -6,8 +6,8 @@
 <p align="center">Drop in a video or audio file. Get a transcript with speaker names and timestamps, check a line against the recording and copy the text into your AI tool.</p>
 
 <p align="center">
-  <a href="https://github.com/g-pett/MeetingText/releases/download/v1.4.0/MeetingText-1.4.0-Portable-win-x64.zip"><strong>↓ Download for Windows x64　·　Portable ZIP</strong></a>
- 　·　<a href="https://github.com/g-pett/MeetingText/releases/latest">v1.4.0</a>　·　<a href="README.md">Русский</a>　·　<b>English</b>
+  <a href="https://github.com/g-pett/MeetingText/releases/download/v1.4.1/MeetingText-1.4.1-Portable-win-x64.zip"><strong>↓ Download for Windows x64　·　Portable ZIP</strong></a>
+ 　·　<a href="https://github.com/g-pett/MeetingText/releases/latest">v1.4.1</a>　·　<a href="README.md">Русский</a>　·　<b>English</b>
 </p>
 
 <p align="center">
@@ -72,7 +72,7 @@ MeetingText processes recordings locally. You choose whether to share a transcri
 
 The first audio track is used. Speaker numbers apply to a single recording. Check short replies, overlapping speech, names and technical terms. Long recordings are loaded into memory in full.
 
-## Verifying build 1.4.0
+## Verifying build 1.4.1
 
 This build is unsigned. Windows may display an unknown publisher warning. Antivirus blocked two separate development test programs. Neither is distributed here. The exact cause is unconfirmed.
 

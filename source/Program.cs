@@ -10,7 +10,8 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("MeetingText")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyProduct("MeetingText")]
+[assembly: AssemblyVersion("1.4.1.0")]
 namespace MeetingText {
 static class Program {
  [STAThread] static int Main(string[] args) {
@@ -115,7 +116,9 @@ sealed partial class MainForm:Form {
   using(var fill=new SolidBrush(c)){
    switch(id){
     case "book":Stroke(g,p,12,6,6,4,2,4,2,18,6,18,12,20,18,18,22,18,22,4,18,4,12,6,12,20);break;
-    case "update":g.DrawArc(p,3,3,18,18,-65,300);Stroke(g,p,16,2,16,8,22,8);Stroke(g,p,12,8,12,16);Stroke(g,p,9,13,12,16,15,13);break;
+    case "update":
+     g.DrawArc(p,3,3,18,18,188,144);Stroke(g,p,20,2,20,8,14,8);
+     g.DrawArc(p,3,3,18,18,8,144);Stroke(g,p,4,22,4,16,10,16);break;
     case "trash":Stroke(g,p,3,6,21,6);Stroke(g,p,9,6,9,3,15,3,15,6);Stroke(g,p,5,7,6,21,18,21,19,7);Stroke(g,p,10,10,10,17);Stroke(g,p,14,10,14,17);break;
     case "pause":p.Width=5;Stroke(g,p,7,5,7,19);Stroke(g,p,17,5,17,19);break;
     case "history":g.DrawArc(p,3,3,18,18,193,321);Stroke(g,p,2,4,2,10,8,10);Stroke(g,p,12,7,12,12,16,14);break;
