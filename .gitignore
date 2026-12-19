@@ -23,3 +23,5 @@ SHA256SUMS.txt
 
 /glossary.txt
 /updates.txt
+/performance.tsv
+/cuda/

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -14,7 +15,8 @@ namespace MeetingText
 {
     public class TranscriptionOptions
     {
-        public bool Preview;
+        public bool Preview, Cuda, Automatic;
+        internal bool? ResolvedCuda;
         public string InputPath, OutputDirectory, ModelId = "base", Language = "ru";
         public bool SaveAudio, Separate; public int Count;
     }
@@ -27,14 +29,119 @@ namespace MeetingText
         internal DownloadPlan(long bytes,IProgress<ProgressUpdate> sink){total=bytes;progress=sink;}
         internal void Start(string file,long bytes){name=file;size=bytes;total=Math.Max(total,completed+bytes);Report(0);}
         internal static string MB(long bytes){return (bytes/1000000.0).ToString("0.0")+" МБ";}
+        readonly Stopwatch clock=new Stopwatch();
+        long baseline,last;
+        internal void Resume(long bytes){
+            baseline=bytes; last=-500; clock.Restart(); Report(bytes);
+        }
         internal void Report(long bytes){
             if(progress==null||total==0)return;
+            long ms=clock.ElapsedMilliseconds;
+            if(ms-last<250 && bytes!=size)return;
+            last=ms;
             long done=completed+Math.Min(size,bytes);
             int pct=(int)(done*100/total);
+            double speed=ms<1500||bytes-baseline<262144?0:Math.Max(0,bytes-baseline)*1000.0/ms;
             string amount=MB(done)+" из "+MB(total)+"   ·   осталось "+MB(total-done);
+            if(speed>0 && done<total){
+                double seconds=(total-done)/speed;
+                string eta=seconds>=3600?TimeSpan.FromSeconds(seconds).TotalHours.ToString("0.0")+" ч":seconds<60?Math.Ceiling(seconds)+" с":Math.Ceiling(seconds/60)+" мин";
+                amount+="   ·   "+(speed<100000?(speed/1000).ToString("0.0")+" КБ/с":MB((long)speed)+"/с")+"   ·   ~"+eta;
+            }
             progress.Report(new ProgressUpdate{Stage="Загрузка",Percent=pct,FileLabel=name,Amount=amount,Message=name+"   ·   "+pct+" %   ·   "+amount});
         }
         internal void Finish(long bytes){Report(bytes);completed+=size;}
+    }
+    // Only the first CUDA device is used by this build of whisper-cli.
+    internal static class DeviceChoice
+    {
+        [DllImport("nvcuda.dll"),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int cuInit(uint flags);
+        [DllImport("nvcuda.dll"),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int cuDeviceGet(out int device,int ordinal);
+        [DllImport("nvcuda.dll",ExactSpelling=true),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int cuDeviceGetName(StringBuilder name,int length,int device);
+        [DllImport("nvcuda.dll"),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int cuDeviceTotalMem_v2(out UIntPtr bytes,int device);
+        [DllImport("nvcuda.dll"),DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int cuDriverGetVersion(out int version);
+
+        static readonly Lazy<string> card = new Lazy<string>(Detect);
+        static string Detect(){
+            try{
+                int device,version;
+                UIntPtr bytes;
+                var name=new StringBuilder(128);
+                if(cuInit(0)!=0 || cuDriverGetVersion(out version)!=0 || version<12040 ||
+                   cuDeviceGet(out device,0)!=0 || cuDeviceTotalMem_v2(out bytes,device)!=0 ||
+                   bytes.ToUInt64()<4UL*1024*1024*1024 || cuDeviceGetName(name,name.Capacity,device)!=0)
+                    return null;
+                return name.ToString();
+            }catch(DllNotFoundException){return null;}
+             catch(EntryPointNotFoundException){return null;}
+             catch(BadImageFormatException){return null;}
+        }
+        internal static string Card {get{return card.Value;}}
+        static readonly object sync=new object();
+        static readonly HashSet<string> failed=new HashSet<string>();
+        static readonly Dictionary<string,double> rates=new Dictionary<string,double>();
+        static string loaded;
+        static string Key(string model,bool speakers){
+            string machine=Card+"|"+Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")+"|"+Environment.ProcessorCount;
+            using(var h=SHA256.Create()){
+                return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(machine)),0,8).Replace("-","")
+                    +"."+model+(speakers?".voices":".speech");
+            }
+        }
+        // Keep only ratios, never a path, recording identifier or transcript.
+        static void Load(string root){
+            string path=Path.Combine(root,"performance.tsv");
+            if(loaded==path)return;
+            loaded=path;
+            rates.Clear();
+            try{
+                if(!File.Exists(path))return;
+                Components.CheckPath(path);
+                if(new FileInfo(path).Length>8192)return;
+                foreach(string line in File.ReadAllLines(path)){
+                    string[] parts=line.Split('\t');
+                    double value;
+                    if(parts.Length==2 && Regex.IsMatch(parts[0],@"^[A-F0-9]{16}\.(base|small|medium|large-v3-turbo)\.(voices|speech)\.(cpu|gpu)$") &&
+                       double.TryParse(parts[1],NumberStyles.Float,CultureInfo.InvariantCulture,out value) && value>0 && value<100)
+                        rates[parts[0]]=value;
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        internal static bool PreferCuda(string root,string model,bool speakers){
+            if(Card==null)return false;
+            lock(sync){
+                if(failed.Contains(model))return false;
+                Load(root);
+                string key=Key(model,speakers);
+                double cpu,gpu;
+                if(rates.TryGetValue(key+".cpu",out cpu) && rates.TryGetValue(key+".gpu",out gpu))
+                    return gpu<cpu*0.95;
+                return model=="medium"||model=="large-v3-turbo";
+            }
+        }
+        internal static void MarkFailure(string model){lock(sync)failed.Add(model);}
+        internal static void Remember(string root,string model,bool speakers,bool gpu,double seconds,double audio){
+            if(audio<90 || seconds<=0 || Card==null)return;
+            lock(sync){
+                if(gpu)failed.Remove(model);
+                Load(root);
+                string key=Key(model,speakers)+(gpu?".gpu":".cpu");
+                double old,ratio=seconds/audio;
+                if(rates.TryGetValue(key,out old))ratio=0.6*old+0.4*ratio;
+                rates[key]=ratio;
+                try{
+                    if(File.Exists(loaded))Components.CheckPath(loaded);
+                    var data=new StringBuilder();
+                    foreach(var pair in rates)data.AppendLine(pair.Key+"\t"+pair.Value.ToString("R",CultureInfo.InvariantCulture));
+                    if(data.Length<=8192)Glossary.Save(loaded,data.ToString());
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
     }
     public sealed class Transcriber
     {
@@ -71,8 +178,13 @@ namespace MeetingText
             string input = Path.GetFullPath(options.InputPath);
             string outputRoot = Path.GetFullPath(options.OutputDirectory);
             string ffmpeg = Path.Combine(root, "bin", "ffmpeg.exe");
-            string whisper = Path.Combine(root, "bin", "whisper-cli.exe");
-            if (!File.Exists(whisper))
+            if(options.Separate && (options.Count<0 || options.Count>50))
+                throw new InvalidOperationException("Укажите от 1 до 50 участников или выберите Авто.");
+            bool analyze=options.Separate && options.Count!=1;
+            bool cuda=options.ResolvedCuda ?? (options.Automatic ? DeviceChoice.PreferCuda(root,options.ModelId,analyze) : options.Cuda);
+            if(cuda && DeviceChoice.Card==null)
+                throw new InvalidOperationException("Нет доступной NVIDIA CUDA 12.4 с 4 ГБ видеопамяти. Выберите Авто или CPU.");
+            if (!File.Exists(Path.Combine(root,"bin","whisper-cli.exe")))
                 throw new InvalidOperationException("Не найдены компоненты в папке bin. Распакуйте весь архив приложения, сохраняя папки.");
             string jobId = Guid.NewGuid().ToString("N");
             string relativeJob = Path.Combine("temp", jobId);
@@ -87,9 +199,22 @@ namespace MeetingText
                 string probe = Path.Combine(outputRoot, ".meetingtext-write-" + jobId);
                 using (File.Create(probe)) { }
                 File.Delete(probe);
-                var plan=new DownloadPlan(RequiredBytes(root,options.Separate,options.ModelId),progress);
-                await Components.Ensure(root,job,options.Separate,plan,progress,token).ConfigureAwait(false);
-                await Components.CheckTools(root,options.Separate,files,token).ConfigureAwait(false);
+                var plan=new DownloadPlan(RequiredBytes(root,analyze,options.ModelId,cuda),progress);
+                await Components.Ensure(root,job,analyze,plan,progress,token).ConfigureAwait(false);
+                await Components.CheckTools(root,analyze,files,token).ConfigureAwait(false);
+                if(cuda){
+                    try{
+                        await Components.PrepareCuda(root,job,files,plan,progress,token).ConfigureAwait(false);
+                    }catch(Exception ex){
+                        token.ThrowIfCancellationRequested();
+                        // Never treat rejected files or failed integrity checks as a network problem.
+                        if(!options.Automatic || !(ex is HttpRequestException || ex is WebException ||
+                            ex is OperationCanceledException || ex is EndOfStreamException))throw;
+                        cuda=false;
+                        Report(progress,"Устройство",-1,"Не удалось загрузить CUDA. Продолжаю на CPU.");
+                        plan=new DownloadPlan(RequiredBytes(root,analyze,options.ModelId,false),progress);
+                    }
+                }
                 await EnsureModelAsync(options.ModelId, files, plan, progress, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 Report(progress, "Аудио", -1, "Извлекаю звук из записи…");
@@ -139,61 +264,37 @@ namespace MeetingText
                     try { PreviewAudio(audio,progress,token); }
                     catch(IOException) { /* Preview is optional. */ }
                 }
-                Report(progress, "Текст", 0, "Распознаю речь. Скорость зависит от длины записи и модели…");
-                string relativePrefix = Path.Combine(relativeJob, "transcript");
-                int lastTextPercent = -1;
-                object textProgressLock = new object();
                 string rawText = Path.Combine(job, "transcript.txt");
                 string rawSrt = Path.Combine(job, "transcript.srt");
                 bool silent=await Task.Run(()=>IsSilent(audio,token),token).ConfigureAwait(false);
+                var lines=new List<string>();
+                double audioSeconds=(new FileInfo(audio).Length-78)/32000d;
+                var clock=new Stopwatch();
+                bool measured=false;
                 if(!silent){
-                    var arguments = new List<string> {
-                        "-m", Path.Combine("models", "ggml-" + options.ModelId + ".bin"),
-                        "-f", audioRelative, "-l", options.Language, "-otxt", "-osrt", "-of", relativePrefix,
-                        "-ml", options.Separate ? "1" : "0", "-sow", "-pp", "-ng", "-t", Math.Max(1, Math.Min(8, Environment.ProcessorCount)).ToString(CultureInfo.InvariantCulture)
-                    };
-                    if(prompt.Length!=0)arguments.AddRange(new[]{"--prompt",prompt,"--carry-initial-prompt"});
-                    ProcessResult recognition = await RunProcessAsync(whisper, arguments.ToArray(), delegate(string line, bool isError)
-                    {
-                        Match match = WhisperProgress.Match(line);
-                        if (match.Success)
-                        {
-                            int percent;
-                            if (Int32.TryParse(match.Groups[1].Value, out percent))
-                            {
-                                percent = Math.Max(0, Math.Min(100, percent));
-                                lock (textProgressLock)
-                                {
-                                    if (percent != lastTextPercent)
-                                    {
-                                        lastTextPercent = percent;
-                                        Report(progress, "Текст", percent, "Распознаю речь: " + percent + "%");
-                                    }
-                                }
-                            }
+                    clock.Start();
+                    if(analyze && cuda && Environment.ProcessorCount>=6){
+                        Report(progress,"Параллельно",0,"Распознаю речь на GPU и разделяю голоса на CPU одновременно");
+                        using(var both=CancellationTokenSource.CreateLinkedTokenSource(token)){
+                            var speech=RecognizeAsync(options,cuda,audioRelative,prompt,progress,both.Token);
+                            var voices=DetectSpeakersAsync(options.Count,audioRelative,lines,progress,both.Token);
+                            var first=await Task.WhenAny(speech,voices).ConfigureAwait(false);
+                            if(first.IsFaulted || first.IsCanceled)both.Cancel();
+                            await Task.WhenAll(speech,voices).ConfigureAwait(false);
+                            measured=await speech.ConfigureAwait(false);
                         }
-                    }, token).ConfigureAwait(false);
-                    if (recognition.ExitCode != 0 || !File.Exists(rawText) || !File.Exists(rawSrt))
-                        throw new InvalidOperationException("Распознавание не завершилось. Попробуйте модель base и закройте другие тяжёлые приложения.\r\n\r\n" + recognition.Diagnostics);
-                    token.ThrowIfCancellationRequested();
+                    }else{
+                        measured=await RecognizeAsync(options,cuda,audioRelative,prompt,progress,token).ConfigureAwait(false);
+                        if(analyze && new FileInfo(rawText).Length>0)
+                            await DetectSpeakersAsync(options.Count,audioRelative,lines,progress,token).ConfigureAwait(false);
+                    }
+                    clock.Stop();
                 }
                 string text = silent?"":CleanText(File.ReadAllText(rawText, Encoding.UTF8));
                 string srt = silent?"":File.ReadAllText(rawSrt, Encoding.UTF8);
                 Dialogue dialogue=null;
                 if(options.Separate && text.Length>0) {
-                    if(options.Count<0 || options.Count>50) throw new InvalidOperationException("Укажите от 1 до 50 участников или выберите Авто.");
-                    Report(progress,"Голоса",-1,"Определяю участников…");
-                    var lines=new List<string>();
-                    var run=await RunProcessAsync(Path.Combine(root,"bin","sherpa-onnx-offline-speaker-diarization.exe"),
-                        new[]{options.Count==0?"--clustering.cluster-threshold=0.9":"--clustering.num-clusters="+options.Count,
-                        "--segmentation.pyannote-model=models/model.onnx","--embedding.model=models/nemo_en_titanet_small.onnx",audioRelative},
-                        delegate(string line,bool err) {
-                            if(line.Contains("speaker_")) lock(lines) lines.Add(line);
-                            var pm=Regex.Match(line,@"progress (\d+)\.");
-                            if(pm.Success) Report(progress,"Голоса",int.Parse(pm.Groups[1].Value),"Разделяю по говорящим • "+pm.Groups[1].Value+"%");
-                        },token).ConfigureAwait(false);
-                    if(run.ExitCode!=0) throw new InvalidOperationException("Ошибка разделения голосов. Проверьте папки bin и models или отключите разделение. "+run.Diagnostics);
-                    dialogue=Dialogue.Align(lines,srt);
+                    dialogue=Dialogue.Align(lines,srt,options.Count==1);
                     dialogue.Correct(correct);
                     text=dialogue.Render(); srt=dialogue.Subtitles();
                 } else if(terms.Length>0) {
@@ -221,6 +322,8 @@ namespace MeetingText
                     File.Move(audio,preview);
                 }
                 completed = true;
+                if(measured && text.Length!=0)
+                    DeviceChoice.Remember(root,options.ModelId,analyze,cuda,clock.Elapsed.TotalSeconds,audioSeconds);
                 Report(progress, "Готово", 100, text.Length == 0 ? "Речь не обнаружена. Созданы пустые файлы результата." : "Готово. Текст сохранён.");
                 return new TranscriptionResult { TemporaryAudio=preview, Speakers=dialogue, TextPath = txtPath, SrtPath = srtPath, AudioPath = audioPath, Text = text };
             }
@@ -235,6 +338,95 @@ namespace MeetingText
                 TryDeleteDirectory(job);
                 if (!completed && published != null) TryDeleteDirectory(published);
             }
+        }
+        // Return false after a retry so a failed GPU run cannot bias either device's timings.
+        async Task<bool> RecognizeAsync(TranscriptionOptions options,bool cuda,string audioRelative,string prompt,
+                                        IProgress<ProgressUpdate> progress,CancellationToken token){
+            string relativePrefix=Path.Combine(Path.GetDirectoryName(audioRelative),"transcript");
+            string rawText=Path.Combine(root,relativePrefix+".txt"),rawSrt=Path.Combine(root,relativePrefix+".srt");
+            bool initial=cuda;
+            var arguments = new List<string> {
+                "-m", Path.Combine("models", "ggml-" + options.ModelId + ".bin"),
+                "-f", audioRelative, "-l", options.Language, "-otxt", "-osrt", "-of", relativePrefix,
+                "-ml", options.Separate ? "1" : "0", "-sow", "-pp", "-t", Math.Max(1, Math.Min(8, Environment.ProcessorCount)).ToString(CultureInfo.InvariantCulture)
+            };
+            if(prompt.Length!=0)arguments.AddRange(new[]{"--prompt",prompt,"--carry-initial-prompt"});
+            while(true){
+                token.ThrowIfCancellationRequested();
+                bool cudaActive=false;
+                int lastTextPercent=-1;
+                object textProgressLock=new object();
+                string whisper=Path.Combine(root,cuda?"cuda":"bin","whisper-cli.exe");
+                if(!cuda)arguments.Add("-ng");
+                Report(progress,"Текст",0,cuda?"Речь · NVIDIA CUDA · "+DeviceChoice.Card:"Речь · CPU");
+                ProcessResult recognition;
+                try{
+                    recognition = await RunProcessAsync(whisper, arguments.ToArray(), delegate(string line, bool isError)
+                    {
+                        if(cuda && isError && line.Contains("using CUDA0 backend"))cudaActive=true;
+                        Match match = WhisperProgress.Match(line);
+                        if (match.Success)
+                        {
+                            int percent;
+                            if (Int32.TryParse(match.Groups[1].Value, out percent))
+                            {
+                                percent = Math.Max(0, Math.Min(100, percent));
+                                lock (textProgressLock)
+                                {
+                                    if (percent != lastTextPercent)
+                                    {
+                                        lastTextPercent = percent;
+                                        Report(progress, "Текст", percent, "Распознаю речь: " + percent + "%");
+                                    }
+                                }
+                            }
+                        }
+                    }, token).ConfigureAwait(false);
+                }catch(InvalidOperationException ex){
+                    var win=ex.InnerException as System.ComponentModel.Win32Exception;
+                    if(!cuda || !options.Automatic || win==null ||
+                        (win.NativeErrorCode!=126 && win.NativeErrorCode!=127 && win.NativeErrorCode!=1114))throw;
+                    recognition=new ProcessResult{ExitCode=-1,Diagnostics=win.Message};
+                }
+                token.ThrowIfCancellationRequested();
+                bool valid=recognition.ExitCode==0 && File.Exists(rawText) && File.Exists(rawSrt);
+                if(cuda && !cudaActive && valid){
+                    DeviceChoice.MarkFailure(options.ModelId);
+                    if(!options.Automatic)throw new IOException("CUDA не запустилась. Проверьте драйвер NVIDIA или выберите CPU.");
+                    Report(progress,"Повтор",100,"Драйвер выбрал CPU. Распознавание завершено.");
+                    return false;
+                }
+                if(valid){
+                    if(lastTextPercent!=100)Report(progress,"Текст",100,"Распознавание завершено");
+                    return cuda==initial;
+                }
+                if(!cuda || !options.Automatic)
+                    throw new InvalidOperationException("Распознавание не завершилось. Проверьте модель и доступную память.\r\n"+recognition.Diagnostics);
+                DeviceChoice.MarkFailure(options.ModelId);
+                Report(progress,"Повтор",0,"Ошибка CUDA. Повторяю распознавание на CPU.");
+                File.Delete(rawText);
+                File.Delete(rawSrt);
+                cuda=false;
+            }
+        }
+        async Task DetectSpeakersAsync(int count,string audioRelative,List<string> lines,
+                                       IProgress<ProgressUpdate> progress,CancellationToken token){
+            Report(progress,"Голоса",0,"Определяю участников…");
+            int threads=Math.Max(1,Math.Min(6,Environment.ProcessorCount/2));
+            int last=-1;
+            var run=await RunProcessAsync(Path.Combine(root,"bin","sherpa-onnx-offline-speaker-diarization.exe"),
+                new[]{"--segmentation.num-threads="+threads,"--embedding.num-threads="+Math.Min(threads,4),count==0?"--clustering.cluster-threshold=0.9":"--clustering.num-clusters="+count,
+                "--segmentation.pyannote-model=models/model.onnx","--embedding.model=models/nemo_en_titanet_small.onnx",audioRelative},
+                delegate(string line,bool err) {
+                    if(line.Contains("speaker_")) lock(lines) lines.Add(line);
+                    var pm=Regex.Match(line,@"progress (\d+)\.");
+                    if(pm.Success){
+                        int n=Math.Min(99,int.Parse(pm.Groups[1].Value));
+                        if(n!=last){last=n;Report(progress,"Голоса",n,"Разделяю по говорящим • "+n+"%");}
+                    }
+                },token).ConfigureAwait(false);
+            if(run.ExitCode!=0) throw new InvalidOperationException("Ошибка разделения голосов. Проверьте папки bin и models или отключите разделение. "+run.Diagnostics);
+            Report(progress,"Голоса",100,"Разделение голосов завершено");
         }
         internal async Task<string> Replay(string input,CancellationToken token){
             Components.CheckFolders(root);
@@ -253,8 +445,8 @@ namespace MeetingText
                 return path;
             }catch{try{File.Delete(path);}catch(IOException){} throw;}
         }
-        internal static long RequiredBytes(string root,bool speakers,string id){
-            return Components.MissingBytes(root,speakers)+(File.Exists(Path.Combine(root,"models","ggml-"+id+".bin"))?0:Models[id].Size);
+        internal static long RequiredBytes(string root,bool speakers,string id,bool cuda=false){
+            return (cuda?Components.CudaMissing(root):0)+Components.MissingBytes(root,speakers)+(File.Exists(Path.Combine(root,"models","ggml-"+id+".bin"))?0:Models[id].Size);
         }
         private async Task EnsureModelAsync(string id, Components.ReadLocks files, DownloadPlan plan, IProgress<ProgressUpdate> progress, CancellationToken token)
         {
@@ -274,44 +466,10 @@ namespace MeetingText
             plan.Start("Whisper "+id,info.Size);
             try
             {
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                using (HttpClient client = new HttpClient())
-                {
-                    client.Timeout = TimeSpan.FromMinutes(120);
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingTextPortable/1.0");
-                    string url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-" + id + ".bin";
-                    using (HttpResponseMessage response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
-                    {
-                        response.EnsureSuccessStatusCode();
-                        using (Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                        using (FileStream destination = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
-                        {
-                            byte[] buffer = new byte[131072];
-                            long received = 0;
-                            long lastReport = 0;
-                            int count;
-                            using (token.Register(delegate { try { source.Dispose(); } catch { } }))
-                            {
-                                while ((count = await source.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) != 0)
-                                {
-                                    await destination.WriteAsync(buffer, 0, count, token).ConfigureAwait(false);
-                                    received += count;
-                                    if (received > info.Size) throw new InvalidDataException("Размер модели не соответствует ожидаемому.");
-
-                                    if (received-lastReport>=524288 || received==info.Size)
-                                    {
-                                        lastReport = received;
-                                        plan.Report(received);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                string url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-" + id + ".bin";
+                await Transfer.Fetch(root,url,info.Hash,info.Size,partial,plan,token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                Report(progress, "Модель", -1, "Проверяю целостность загруженной модели…");
-                bool downloadedValid = await Task.Run(delegate { return VerifyModel(partial, info, token); }, token).ConfigureAwait(false);
-                if (!downloadedValid) throw new InvalidDataException("Контрольная сумма модели не совпала. Повторите загрузку.");
+                Report(progress,"Модель",-1,"Проверяю установленную модель…");
                 token.ThrowIfCancellationRequested();
                 if (!File.Exists(target)) File.Move(partial, target);
                 files.Hold(target);
@@ -350,6 +508,7 @@ namespace MeetingText
                 try
                 {
                     Components.CheckLibraries(root);
+                    if(Path.GetDirectoryName(executable)==Path.Combine(root,"cuda"))Components.CheckCuda(root);
                     if (!process.Start()) throw new InvalidOperationException("Не удалось запустить компонент распознавания.");
                 }
                 catch (System.ComponentModel.Win32Exception ex)
@@ -370,7 +529,7 @@ namespace MeetingText
                         throw;
                     }
                     token.ThrowIfCancellationRequested();
-                    if(unchecked((uint)process.ExitCode)==0xC0000135) throw new InvalidOperationException("Не найдена библиотека. Проверьте Microsoft Visual C++ x64 и файлы bin. См. README.md.");
+                    if(unchecked((uint)process.ExitCode)==0xC0000135 && Path.GetDirectoryName(executable)!=Path.Combine(root,"cuda")) throw new InvalidOperationException("Не найдена библиотека. Проверьте Microsoft Visual C++ x64 и файлы bin. См. README.md.");
                     return new ProcessResult { ExitCode = process.ExitCode, Diagnostics = diagnostics.ToString().Trim() };
                 }
             }

@@ -11,7 +11,8 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("MeetingText")]
 [assembly: AssemblyProduct("MeetingText")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.4.2.2")]
+[assembly: AssemblyInformationalVersion("1.4.2")]
 namespace MeetingText {
 static class Program {
  [STAThread] static int Main(string[] args) {
@@ -26,12 +27,15 @@ static class Program {
   }
   if(args.Length>0 && args[0]=="--transcribe") {
    try {
-    if(args.Length<3) throw new ArgumentException("Usage: --transcribe input output [--model base|small|medium|large-v3-turbo] [--language ru|en|auto] [--save-audio]");
+    if(args.Length<3) throw new ArgumentException("Usage: --transcribe input output [--model base|small|medium|large-v3-turbo] [--language ru|en|auto] [--save-audio] [--speakers auto|1..50] [--auto-device|--cpu|--cuda]");
     var o=new TranscriptionOptions {InputPath=Path.GetFullPath(args[1]),OutputDirectory=Path.GetFullPath(args[2])};
     for(int i=3;i<args.Length;i++) {
      if(args[i]=="--model" && i+1<args.Length) o.ModelId=args[++i];
      else if(args[i]=="--language" && i+1<args.Length) o.Language=args[++i];
      else if(args[i]=="--speakers" && i+1<args.Length) {o.Separate=true; string n=args[++i];o.Count=n=="auto"?0:int.Parse(n);}
+     else if(args[i]=="--cuda") {o.Automatic=false;o.Cuda=true;}
+     else if(args[i]=="--auto-device") o.Automatic=true;
+     else if(args[i]=="--cpu") {o.Automatic=false;o.Cuda=false;}
      else if(args[i]=="--save-audio") o.SaveAudio=true;
      else throw new ArgumentException("Unknown argument: "+args[i]);
     }
@@ -250,7 +254,11 @@ sealed partial class MainForm:Form {
  }
 
  readonly System.Collections.Generic.List<Tile> tiles=new System.Collections.Generic.List<Tile>();
- Tile file,lang,models,voices,number,wav,output,start,names,copy,folder,saveAs,theme,log;
+ int deviceMode;
+ bool devicesReady;
+ bool analyzeVoices {get{return separate && count!=1;}}
+ bool useCuda {get{return deviceMode==2 || (devicesReady && deviceMode==0 && DeviceChoice.PreferCuda(root,ModelId(),analyzeVoices));}}
+ Tile cuda,file,lang,models,voices,number,wav,output,start,names,copy,folder,saveAs,theme,log;
  Tile Add(string text,string kind,string icon,Action action){
   var b=new Tile{Text=text,kind=kind,icon=icon,host=this};
   b.Click+=delegate{action();};tiles.Add(b);Controls.Add(b);return b;
@@ -279,6 +287,8 @@ sealed partial class MainForm:Form {
   file=Add("Выбрать файл","file","",delegate{using(var d=new OpenFileDialog{Title="Выберите видео или аудио",Filter="Видео и аудио|*.mp4;*.mkv;*.mov;*.avi;*.webm;*.m4v;*.wmv;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma;*.mpeg;*.mpg;*.ts|Все файлы|*.*"})if(d.ShowDialog(this)==DialogResult.OK)SetInput(d.FileName);});
   lang=Add("","select","",()=>Choose(lang,langs,language,i=>language=i));
   models=Add("","select","",()=>Choose(models,sizes,model,i=>model=i));
+  cuda=Add("","select","",()=>Choose(cuda,new[]{"Авто","Процессор · CPU","Видеокарта · CUDA"},deviceMode,i=>deviceMode=i));
+  tips.SetToolTip(cuda,"Проверяю доступные устройства…");
   voices=Add("Разделять голоса","toggle","",delegate{separate=!separate;RefreshUI();});
   number=Add("","select","",delegate{var items=new string[51];items[0]="Авто";for(int i=1;i<=50;i++)items[i]=i.ToString();Choose(number,items,count,i=>count=i);});
   wav=Add("Сохранить WAV","toggle","",delegate{saveAudio=!saveAudio;RefreshUI();});
@@ -299,13 +309,18 @@ sealed partial class MainForm:Form {
   state.Text="Выберите запись";
   ForeColor=ink;
   state.TextChanged+=delegate{tips.SetToolTip(state,state.Text);};
-  Shown+=delegate{
+  Shown+=async delegate{
    try{AllowDrop=true;}
    catch(InvalidOperationException){AllowDrop=false;}
    catch(System.Runtime.InteropServices.COMException){AllowDrop=false;}
+   string cardName=await Task.Run(()=>DeviceChoice.Card);
+   if(IsDisposed||Disposing)return;
+   devicesReady=true;
+   tips.SetToolTip(cuda,cardName==null?"Доступен CPU. Для ускорения нужна NVIDIA с поддержкой CUDA 12.4 и памятью от 4 ГБ.":
+     cardName+"\nАвто учитывает модель и время прошлых запусков на этом ПК. Для CUDA может понадобиться загрузка 685 МБ.");
    RefreshUI();
   };
-  DragEnter+=OnDragEnter;DragLeave+=delegate{dragging=false;file.Invalidate();drop.Invalidate();};DragDrop+=OnDrop;  tips.SetToolTip(lang,"Язык записи");tips.SetToolTip(models,"Base включена. Small, Medium и Turbo загружаются один раз.");
+  DragEnter+=OnDragEnter;DragLeave+=delegate{dragging=false;file.Invalidate();drop.Invalidate();};DragDrop+=OnDrop;  tips.SetToolTip(lang,"Язык записи");tips.SetToolTip(models,"Недостающие модели загружаются один раз.");
   SetupPreferences();Extras();Location=new Point(screen.Left+(screen.Width-Width)/2,screen.Top+(screen.Height-Height)/2);timer.Interval=40;timer.Tick+=Tick;FormClosing+=OnFormClosing;Resize+=delegate{Arrange();};Arrange();RefreshUI();
  }
 
@@ -320,6 +335,7 @@ sealed partial class MainForm:Form {
   y+=pad;
   Place(models,x,y+225,248,46);
   y+=pad;
+  Place(cuda,x,y+295,248,32);
   Place(voices,x,y+329,248,34);
   Place(number,x,y+373,248,46);
   y+=pad;Place(wav,x,separate?y+432:(int)(number.Top/scale),248,34);
@@ -340,9 +356,10 @@ sealed partial class MainForm:Form {
   file.small=input.Text==""?(AllowDrop?"или перетащить в окно":"Видео или аудио"):length;
   tips.SetToolTip(file,input.Text==""?"Выбрать файл":"Выбрать другую запись\n"+input.Text);tips.SetToolTip(output,destination.Text);
   output.Text="Папка · "+Path.GetFileName(destination.Text.TrimEnd('\\'));
+  if(!busy)cuda.Text=!devicesReady&&deviceMode==0?"Проверяю GPU…":deviceMode==0?(useCuda?"Авто · NVIDIA CUDA":"Авто · CPU"):deviceMode==1?"Процессор · CPU":"Видеокарта · CUDA";
   lang.Text=langs[language];models.Text=sizes[model];voices.active=separate;wav.active=saveAudio;
   number.Text="Участники   ·   "+(count==0?"Авто":count.ToString());
-  foreach(var b in new[]{file,lang,models,voices,wav,output})b.Enabled=!busy;
+  foreach(var b in new[]{file,lang,models,cuda,voices,wav,output})b.Enabled=!busy;
   number.Enabled=!busy&&separate;number.Visible=separate;
   start.Enabled=busy?!cancellation.IsCancellationRequested:input.Text!="";
   start.Text=busy?"Отменить":"Расшифровать";start.icon=busy?"stop":"play";
@@ -350,7 +367,9 @@ sealed partial class MainForm:Form {
   names.Enabled=ready&&result.Speakers!=null;
   transcript.Visible=!logging&&copy.Enabled;details.Visible=logging;log.Text=logging?"К тексту":"Журнал";
   names.Visible=names.Enabled;copy.Visible=copy.Enabled;folder.Visible=saveAs.Visible=ready;log.Visible=busy||details.TextLength>0||logging;
-  ExtraUI();Invalidate(true);
+  ExtraUI();
+  if(!devicesReady && deviceMode!=1 && !busy && !ready && !browsing && input.Text!="")start.Enabled=false;
+  Invalidate(true);
  }
  void SetBusy(bool busy){
   if(busy){historyName=null;result=null;transcript.Clear();logging=false;shown=target=0;}
@@ -437,7 +456,7 @@ sealed partial class MainForm:Form {
   Txt(g,"Режим распознавания",33,(int)(models.Top/scale)-24,280,22,13,dim);
   int mid=(int)(models.Bottom/scale)+12;
   Txt(g,new[]{"Whisper Base · 148 МБ","Whisper Small · 488 МБ","Whisper Medium · 1,53 ГБ","Large V3 Turbo · 1,62 ГБ"}[model],33,mid-10,250,24,13,dim);
-  using(var sep=new Pen(line))g.DrawLine(sep,35,mid+28,282,mid+28);
+
   using(var p=new Pen(line,2)){
    g.DrawLine(p,right+22,top+66,w-46,top+66);
    if(!browsing)g.DrawLine(p,right+22,end-107,w-46,end-107);
@@ -456,13 +475,31 @@ sealed partial class MainForm:Form {
   if(cancellation!=null) return;
   if(!File.Exists(input.Text)) {ShowError("Сначала выберите запись."); return;}
   if(String.IsNullOrWhiteSpace(destination.Text)) {ShowError("Укажите папку для результатов."); return;}
-  long required=Transcriber.RequiredBytes(root,separate,ModelId());
-  if(required>0 && MessageBox.Show(this,"Скачать недостающие компоненты и модели ("+DownloadPlan.MB(required)+")?\n\nИсточники — GitHub и Hugging Face. Запись останется на компьютере. Условия в THIRD-PARTY-NOTICES.txt.","MeetingText",MessageBoxButtons.OKCancel)!=DialogResult.OK) return;
-  var o=new TranscriptionOptions {Preview=true,InputPath=input.Text,OutputDirectory=destination.Text,ModelId=ModelId(),Language=LanguageId(),SaveAudio=saveAudio,Separate=separate,Count=count};
+  if(!devicesReady && deviceMode!=1)return;
+  bool gpu=useCuda;
+  if(gpu && DeviceChoice.Card==null){ShowError("Нет доступной NVIDIA с поддержкой CUDA 12.4 и памятью от 4 ГБ. Выберите Авто или CPU.");return;}
+  long cpuBytes=Transcriber.RequiredBytes(root,analyzeVoices,ModelId());
+  long cudaBytes=gpu?Components.CudaMissing(root):0;
+  long required=cpuBytes+cudaBytes;
+  string sources="\n\nИсточники — GitHub и Hugging Face. Запись останется на компьютере. Условия в THIRD-PARTY-NOTICES.txt.";
+  if(deviceMode==0 && cudaBytes>0){
+   string cpuSize=cpuBytes>0?", скачать до "+DownloadPlan.MB(cpuBytes):" без загрузки";
+   var answer=MessageBox.Show(this,"Для "+ModelId()+" выбрана "+DeviceChoice.Card+". Скачать компоненты и модели для ускорения?\n\n"+
+      "Да — использовать видеокарту, скачать до "+DownloadPlan.MB(required)+" (включая CUDA).\n"+
+      "Нет — обработать на CPU"+cpuSize+".\nОтмена — вернуться к выбору."+sources, "MeetingText",MessageBoxButtons.YesNoCancel);
+   if(answer==DialogResult.Cancel)return;
+   gpu=answer==DialogResult.Yes;
+  }else if(required>0 && MessageBox.Show(this,"Скачать недостающие компоненты и модели (до "+DownloadPlan.MB(required)+")?"+sources,"MeetingText",MessageBoxButtons.OKCancel)!=DialogResult.OK) return;
+  var o=new TranscriptionOptions {Preview=true,Automatic=deviceMode==0,ResolvedCuda=gpu,InputPath=input.Text,OutputDirectory=destination.Text,ModelId=ModelId(),Language=LanguageId(),SaveAudio=saveAudio,Separate=separate,Count=count};
+  string deviceLabel=gpu?"NVIDIA CUDA":"CPU";
+  if(deviceMode==0&&!gpu)cuda.Text="Авто · CPU";
+  parallelJob=false;speechDone=voiceDone=0;
   downloading=false;historyName=null;StopAudio();state.Text="Подготовка…";stage="Подготовка";cancellation=new CancellationTokenSource(); SetBusy(true); details.Clear(); watch.Restart(); timer.Start(); elapsed.Text="00:00:00"; target=0;
   try {
    var job=cancellation; var reporter=new Progress<ProgressUpdate>(delegate(ProgressUpdate p) {
-    if(IsDisposed||job!=cancellation||job.IsCancellationRequested) return; if(p.Peaks==null)state.Text=p.Amount!=null?"Загружаю компоненты":p.Stage=="Текст"||p.Stage=="Голоса"||p.Stage=="Аудио"?"Локально на компьютере":p.Message??p.Stage;
+    if(IsDisposed||job!=cancellation||job.IsCancellationRequested) return;
+    if(p.Stage=="Повтор" || p.Stage=="Устройство"){deviceLabel="CPU";cuda.Text="Авто · CPU";}
+    if(p.Peaks==null)state.Text=p.Amount!=null?"Загружаю компоненты":p.Stage=="Текст"||p.Stage=="Голоса"||p.Stage=="Аудио"?"Локально  ·  Речь на "+deviceLabel+(analyzeVoices?"  ·  Голоса на CPU":""):p.Message??p.Stage;
     if(p.Peaks!=null){peaks=p.Peaks;file.small=length=p.Duration+"   ·   "+length.Split('·').Last().Trim();file.Invalidate();drop.Invalidate();Invalidate();return;}
      UpdateStage(p);if(frozen){shown=target;Invalidate();}
     if(!String.IsNullOrWhiteSpace(p.Message)) {if(details.TextLength>60000) details.Text=details.Text.Substring(details.TextLength-40000); details.AppendText(DateTime.Now.ToString("HH:mm:ss")+"  "+p.Message+Environment.NewLine);}

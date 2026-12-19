@@ -14,6 +14,25 @@ namespace MeetingText {
 internal static class Components {
  // Embedded in the executable. Never trust a manifest from the user's working directory.
  static readonly Dictionary<string,string> Trusted=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+  {"cuda/cublas64_12.dll","e40202fe4223c1cd2d2dce7beec59e1ed61c7801bd827309183be9b50e358f4c"},
+  {"cuda/cublasLt64_12.dll","2a896460bef60ed57ef32b0875812f355a6984e671d638bb632f5e8c1d7a831f"},
+  {"cuda/cudart64_12.dll","d28e42265da7462162a54da6b7a99ea4fa2caf8139d862bb500db875d0b32dfc"},
+  {"cuda/ggml-base.dll","c1913240deccc0e3129b10c9fa1abca72a3cd26dc613329b90e936eab95e486e"},
+  {"cuda/ggml-cpu-alderlake.dll","425d2501d54b143e980f2b36a3457d2da6a7a6087e31c4ed012587fc5614a238"},
+  {"cuda/ggml-cpu-cannonlake.dll","883c4cc45121823621ab284d0d5d4749f60aa3961ad30bf5faafaacd07ebd82f"},
+  {"cuda/ggml-cpu-cascadelake.dll","5d7873ecee4195b04be94b3844c5463fbaae794207abd4cd5d16538fa8f72d97"},
+  {"cuda/ggml-cpu-haswell.dll","51fdc42862b5d928e098ffac393b0bfb26a889ac794e5194bf44eb14d503b9c5"},
+  {"cuda/ggml-cpu-icelake.dll","f058b6a05fc5f0db3bbc0f0c699d4d9b1d98e4d7bb4a2b6bdc7cd85171a90b5c"},
+  {"cuda/ggml-cpu-sandybridge.dll","33824adeabfaef0c7daea1e7c1dd754488a52a225a4f2386deb5ba9a419c60ce"},
+  {"cuda/ggml-cpu-skylakex.dll","2f5e7687e5a014b2b6c5a1eaca243be4ca9d77910f5cb956c20343cdf4749903"},
+  {"cuda/ggml-cpu-sse42.dll","bffa72877d666493dfbed2e28667c90f06177a537b0d119580bbe55c18e6ea1e"},
+  {"cuda/ggml-cpu-x64.dll","9ae1c396a439e2d060dc779199434a47944ec08d5f973b98a4babee43499965e"},
+  {"cuda/ggml-cuda.dll","e728ca1baad3ce9cee8b1e96fdc4d7e033ba558ef219c7e4594b007e32570ccc"},
+  {"cuda/ggml.dll","3f1e7f8deb26a37b44280e9b0286e4061b5a582484beb3002e13f8cb7bde219b"},
+  {"cuda/nvrtc-builtins64_124.dll","79888dba26c51475ea21fc7b47d2b9dd5b1ffaecc8e5ea22a49fa5f5a722eb43"},
+  {"cuda/nvrtc64_120_0.dll","3aa3cd8aa10437e212760c0e1ed730807811ec3bc330216dbfde4b26211d2243"},
+  {"cuda/whisper-cli.exe","6535f1d390f28565c70c0be4867088413494cfc4a59b645708354833081c9926"},
+  {"cuda/whisper.dll","ef910400009cbb62ae3dbd115a080bfb039f8138eac3785bb657effdfc235dc2"},
   {"bin/whisper-cli.exe","331dba46d6427105d2b802cdbc7eae916ea1c5abf9b0d3b5cfe460d8db8e4366"},
   {"bin/whisper.dll","034396d75bb5720c1851674ff64a96192b58f6927b68d334ebd254ce6cad9674"},
   {"bin/ggml-base.dll","bede0d6b2d387236ecd2b5dd676d51c8984b5b6e0ae461a12174e9c01345c5f0"},
@@ -87,13 +106,47 @@ internal static class Components {
    CheckLibraries(root);
    foreach(string name in Trusted.Keys){
     token.ThrowIfCancellationRequested();
-    if(name.StartsWith("fonts/"))continue;
+    if(name.StartsWith("fonts/")||name.StartsWith("cuda/"))continue;
     bool optional=name.StartsWith("bin/onnx")||name.StartsWith("bin/sherpa")||name.StartsWith("models/");
     if(optional&&!speakers&&!File.Exists(Path.Combine(root,name)))continue;
     files.Hold(Path.Combine(root,name));
     Verify(root,name);
    }
   },token);
+ }
+ const long CudaSize=684913404;
+ static readonly string[] CudaPackage=new[]{"NVIDIA CUDA","https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-win-cuda-12.4.0-x64.zip","afef0b881c500958921c3f5523b50e59ee2ec9b6f5cbd25b324c51ed308a957a","cuda"}
+  .Concat(Trusted.Keys.Where(k=>k.StartsWith("cuda/")).Select(k=>"Release/"+Path.GetFileName(k))).ToArray();
+ internal static long CudaMissing(string root){
+  return CudaPackage.Skip(4).Any(x=>!File.Exists(Path.Combine(root,"cuda",Path.GetFileName(x))))?CudaSize:0;
+ }
+ internal static void CheckCuda(string root){
+  string dir=Path.Combine(root,"cuda");
+  CheckPath(dir);
+  foreach(string path in Directory.EnumerateFiles(dir))
+   if(!Trusted.ContainsKey("cuda/"+Path.GetFileName(path)))throw new IOException("Посторонний файл в папке cuda.");
+ }
+ internal static async Task PrepareCuda(string root,string job,ReadLocks files,DownloadPlan plan,IProgress<ProgressUpdate> progress,CancellationToken token){
+  string dir=Path.Combine(root,"cuda");
+  Directory.CreateDirectory(dir);
+  CheckCuda(root);
+  if(CudaMissing(root)>0){
+   string stage=Path.Combine(job,"cuda");
+   Directory.CreateDirectory(stage);
+   string zip=Path.Combine(stage,"cuda.zip");
+   plan.Start("NVIDIA CUDA",CudaSize);
+   await MeetingText.Transfer.Fetch(root,CudaPackage[1],CudaPackage[2],CudaSize,zip,plan,token).ConfigureAwait(false);
+   if(progress!=null)progress.Report(new ProgressUpdate{Stage="Проверка",Percent=-1,Message="Распаковываю NVIDIA CUDA…"});
+   await Task.Run(()=>Install(zip,dir,CudaPackage,token),token).ConfigureAwait(false);
+  }
+  await Task.Run(delegate{
+   CheckCuda(root);
+   foreach(string key in Trusted.Keys.Where(k=>k.StartsWith("cuda/"))){
+    token.ThrowIfCancellationRequested();
+    files.Hold(Path.Combine(root,key));
+    Verify(root,key);
+   }
+  },token).ConfigureAwait(false);
  }
  const string Repo="https://github.com/k2-fsa/sherpa-onnx/releases/download/";
  static readonly string[][] Packages={
@@ -118,28 +171,10 @@ internal static class Components {
    string file=Path.Combine(job,Path.GetFileName(p[1]));
    bool downloaded=false;
    try {
-    ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-    using(var client=new HttpClient(new HttpClientHandler{UseCookies=false})){
-     client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.4.1");
-     plan.Start(p[0],Bytes[Array.IndexOf(Packages,p)]);
-     using(var response=await client.GetAsync(p[1],HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false)){
-      response.EnsureSuccessStatusCode();
-      using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-      using(var cancel=token.Register(()=>stream.Dispose()))
-      using(var output=File.Create(file)){
-       var buffer=new byte[131072]; int n;long last=0;
-       while((n=await stream.ReadAsync(buffer,0,buffer.Length,token).ConfigureAwait(false))>0){
-        output.Write(buffer,0,n);
-        if(output.Length>160000000) throw new InvalidDataException();
-        if(progress!=null && output.Length-last>=524288){
-         last=output.Length;
-         plan.Report(last);
-        }
-       }
-      }
-     }
-    }
-    plan.Finish(new FileInfo(file).Length);downloaded=true;
+    long size=Bytes[Array.IndexOf(Packages,p)];
+    plan.Start(p[0],size);
+    await MeetingText.Transfer.Fetch(root,p[1],p[2],size,file,plan,token).ConfigureAwait(false);
+    downloaded=true;
     if(progress!=null) progress.Report(new ProgressUpdate{Stage="Проверка",Percent=-1,Message="Проверка и распаковка • "+p[0]});
     await Task.Run(()=>Install(file,dest,p,token),token).ConfigureAwait(false);
    }catch(Exception ex){

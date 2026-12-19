@@ -172,7 +172,7 @@ sealed partial class MainForm {
   back.Visible=next.Visible=browsing&&entries.Count>6;back.Enabled=page>0;next.Enabled=(page+1)*6<entries.Count;
   if(browsing){transcript.Visible=details.Visible=names.Visible=copy.Visible=folder.Visible=saveAs.Visible=state.Visible=elapsed.Visible=log.Visible=false;}
   else{state.Visible=elapsed.Visible=true;}
-  if(result!=null||browsing)foreach(var b in new[]{lang,models,voices,number,wav,output})b.Enabled=false;
+  if(result!=null||browsing)foreach(var b in new[]{lang,models,cuda,voices,number,wav,output})b.Enabled=false;
   if(result!=null&&!busy&&!browsing){
    output.Enabled=true;output.Text="Папка «Результаты»";
    tips.SetToolTip(output,"Открыть папку результата: "+OutputPath());
@@ -188,7 +188,22 @@ sealed partial class MainForm {
  void ResetView(){
   StopAudio();browsing=false;input.Clear();details.Clear();length="";peaks=null;elapsed.Text="";state.Text="Выберите запись";SetBusy(true);
  }
+ bool parallelJob;
+ float speechDone,voiceDone;
  void UpdateStage(ProgressUpdate p){
+  if(p.Stage=="Повтор"){
+   speechDone=p.Percent;
+   shown=target=8+(parallelJob ? .6f*speechDone+.3f*voiceDone:(analyzeVoices ? .76f:.9f)*speechDone);
+   stage=p.Percent==0?"Повтор на CPU":"Речь распознана на CPU";return;
+  }
+  if(p.Stage=="Параллельно"){parallelJob=true;stage="Речь и голоса";return;}
+  if(parallelJob && (p.Stage=="Текст"||p.Stage=="Голоса")){
+   float percent=Math.Min(100,Math.Max(0,p.Percent));
+   if(p.Stage=="Текст")speechDone=percent;else voiceDone=percent;
+   stage="Речь "+speechDone+"%  ·  Голоса "+voiceDone+"%";
+   target=Math.Max(target,8+.6f*speechDone+.3f*voiceDone);
+   return;
+  }
   if(p.Amount!=null){
    downloading=true;downloadInfo=p.Amount;stage="Загрузка · "+p.FileLabel;
    shown=target=p.Percent;return;
@@ -198,7 +213,7 @@ sealed partial class MainForm {
   float n=Math.Min(100,Math.Max(0,p.Percent))*.01f;
   switch(p.Stage){
    case "Аудио":stage="Извлекаю аудио";target=Math.Max(target,8*n);break;
-   case "Текст":stage="Распознаю речь";target=Math.Max(target,8+(separate?76:90)*n);break;
+   case "Текст":stage="Распознаю речь";target=Math.Max(target,8+(analyzeVoices?76:90)*n);break;
    case "Голоса":stage="Разделяю голоса";target=Math.Max(target,84+14*n);break;
    case "Сохранение":stage="Сохраняю результат";target=98;break;
    case "Готово":target=100;break;
@@ -258,8 +273,8 @@ sealed partial class MainForm {
    b.Color=mint;g.FillEllipse(b,endX-6,y-6,12,12);b.Color=Color.White;g.FillEllipse(b,endX-3,y-3,6,6);
   }
   if(downloading){Txt(g,"Загрузка компонентов   ·   Обработка начнётся автоматически",x,y+79,width,28,13,dim,false,true);return;}
-  string[] parts=separate?new[]{"Аудио","Речь","Голоса","Экспорт"}:new[]{"Аудио","Речь","Экспорт"};
-  int active=target>=98?parts.Length-1:separate&&target>=84?2:target>=8?1:0;
+  string[] parts=analyzeVoices?new[]{"Аудио","Речь","Голоса","Экспорт"}:new[]{"Аудио","Речь","Экспорт"};
+  int active=target>=98?parts.Length-1:analyzeVoices&&(parallelJob||target>=84)?2:target>=8?1:0;
   int off=x+(width-parts.Length*103)/2;
   for(int i=0;i<parts.Length;i++){
    Txt(g,parts[i],off+103*i,y+79,103,28,12,i<=active?mint:dim,false,true);

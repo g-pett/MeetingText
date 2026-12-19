@@ -1,23 +1,35 @@
-# Release guide / Подготовка релиза
+# Release guide / Подготовка релиза · v1.4.2
 
 ## Русский
 
-Собирайте версию из чистого клона на Windows x64 с Python 3.11+. Выполните команды ниже. Сценарий release.py использует компилятор .NET Framework и собирает архив по перечню файлов. Проверяет хеши библиотек, лицензий и модели.
+Используйте чистую копию проекта на Windows x64, Python 3.11+ и компилятор .NET Framework 4.8. Сверьте номер версии в `release.py` с первыми тремя числами версии сборки в `source/Program.cs`. Выполните команды ниже из корня проекта в PowerShell.
 
 ~~~powershell
 python prepare.py
 Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -OutFile models/ggml-base.bin
 python release.py
+.\source\test-speakers.ps1 -Application .\dist\MeetingText.exe
 ~~~
 
-Проверьте распакованный архив на короткой записи с двумя голосами. В GitHub Releases создайте тег v1.4.1 на проверенном коммите. Добавьте ZIP и файл .sha256 из dist. Исходники GitHub упакует автоматически. Рабочую папку целиком не загружайте. В ней могут быть личные записи и зависимости, права на распространение которых требуют отдельной проверки.
+Сценарий `release.py` проверяет контрольные суммы зависимостей, собирает приложение и создаёт в `dist` два ZIP по списку разрешённых файлов. В Portable входит Whisper Base. Lite загружает выбранную модель при первом использовании. FFmpeg, CUDA и компоненты разделения голосов загружаются отдельно.
+
+1. Распакуйте каждый архив в отдельную папку и проверьте расшифровку короткого диалога, подписи участников и экспорт TXT и SRT. Укажите в описании релиза, подписана ли сборка.
+2. Создайте релиз GitHub с тегом `v1.4.2` на проверенном коммите. Прикрепите четыре файла из таблицы ниже. Сохраните точное имя Portable, по нему предыдущие версии проверяют доступность обновления.
+3. Проверьте ссылки в обоих README и контрольные суммы опубликованных архивов. GitHub упакует исходный код автоматически. Рабочая папка может содержать личные записи и дополнительные компоненты. Не публикуйте её целиком.
 
 ## English
 
-Use a fresh Windows x64 checkout with Python 3.11+ and run the commands above. The release script compiles the app with the .NET Framework compiler, verifies pinned files and packages only the listed files. Test the extracted archive with a short two-speaker clip. Create a GitHub Release tagged v1.4.1 at the tested commit. Attach the ZIP and its .sha256 file from dist. GitHub generates source archives automatically. Keep populated working directories private, as they can contain recordings and separately licensed dependencies.
+Use a clean project checkout on Windows x64 with Python 3.11+ and the .NET Framework 4.8 compiler. Match the version in `release.py` to the first three parts of the assembly version in `source/Program.cs`. Run the PowerShell commands above from the project root.
 
-## v1.4.1
+The `release.py` script verifies dependency checksums, builds the app and creates two ZIPs in `dist` from an explicit list of files. Portable includes Whisper Base. Lite downloads the selected model on first use. Both editions download FFmpeg, CUDA and speaker analysis components separately as needed.
 
-**RU** Локальная расшифровка с разделением голосов для Windows x64. В архив входят Whisper Base и whisper.cpp. Первый запуск требует интернета для загрузки FFmpeg. Компоненты разделения скачиваются при первом использовании функции. Интерфейс на русском.
+1. Extract the two archives into separate folders. Test a short two-speaker recording, check speaker labels and verify TXT and SRT output. State whether the build is signed in the release notes.
+2. Create a GitHub release tagged `v1.4.2` at the tested commit. Attach the four files listed below. Keep the exact Portable filename so previous versions can detect the update.
+3. Verify both READMEs’ download links and the published ZIP checksums. GitHub generates source archives automatically. Keep populated working directories private, as they can contain recordings and separately licensed components.
 
-**EN** Local transcription with optional speaker labels for Windows x64. Whisper Base and whisper.cpp are included. Internet access is required for FFmpeg on first use and for speaker analysis when first enabled. The desktop interface is in Russian.
+## Файлы релиза / Release assets
+
+| ZIP | SHA-256 |
+| --- | --- |
+| `MeetingText-1.4.2-Portable-win-x64.zip` | `MeetingText-1.4.2-Portable-win-x64.zip.sha256` |
+| `MeetingText-1.4.2-Lite-win-x64.zip` | `MeetingText-1.4.2-Lite-win-x64.zip.sha256` |

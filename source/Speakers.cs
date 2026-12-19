@@ -75,10 +75,14 @@ public sealed class Dialogue {
   }
   return b.ToString();
  }
- public static Dialogue Align(List<string> lines,string srt) {
+ public static Dialogue Align(List<string> lines,string srt,bool single=false) {
   var d=new Dialogue();
   var segments=new List<Turn>();
   var ids=new Dictionary<string,int>();
+  if(single){
+   ids.Add("0",0);
+   segments.Add(new Turn{Start=0,End=double.MaxValue,Id=0});
+  }
   foreach(string line in lines) {
    var m=Regex.Match(line,@"^\s*([\d.]+)\s+--\s+([\d.]+)\s+speaker_(\d+)");
    if(!m.Success) continue;
@@ -101,8 +105,14 @@ public sealed class Dialogue {
    while(k+1<segments.Count) {
     var prev=segments[k];var next=segments[k+1];
     double boundary=(prev.End+next.Start)/2;
-    if(prev.Id!=next.Id && a>=prev.End && a<=next.Start && d.turns.Count>0 &&
-       Regex.IsMatch(d.turns.Last().Words,@"[.!?…]$")) boundary=Math.Min(boundary,a);
+    // A word timestamp may start just before a change of voice. Allow a small
+    // lead only after a completed sentence and across a short, distinct pause.
+    double gap=next.Start-prev.End;
+    bool leadsPause=gap>=0.15 && gap<=0.75 && a>=prev.End-0.25 && b>=prev.End &&
+                    char.IsUpper(word[0]);
+    if(prev.Id!=next.Id && (a>=prev.End || leadsPause) && a<=next.Start && d.turns.Count>0 &&
+       d.turns.Last().Id==prev.Id && Regex.IsMatch(d.turns.Last().Words,@"[.!?…]$"))
+        boundary=Math.Min(boundary,a);
     if(mid<boundary) break;
     k++;
    }

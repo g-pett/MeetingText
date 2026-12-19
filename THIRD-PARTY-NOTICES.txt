@@ -1,10 +1,10 @@
-MeetingText 1.4.0 | Component notices • Сведения о компонентах
-2026-12-15
+MeetingText 1.4.2 | Component notices • Сведения о компонентах
+2026-12-19
 
 The MIT license in LICENSE.txt applies to MeetingText's original code only.
 Лицензия MIT из LICENSE.txt относится к собственному коду MeetingText.
 
-IN THE PUBLIC PORTABLE ZIP • В ПУБЛИЧНОМ АРХИВЕ
+PUBLIC ARCHIVES • ПУБЛИЧНЫЕ АРХИВЫ
 
 1. whisper.cpp (build b5454), including ggml CPU backends. MIT.
 Unmodified whisper-cli.exe, whisper.dll and ggml DLLs from the x64 archive.
@@ -14,6 +14,7 @@ See licenses/whisper.cpp-LICENSE.txt.
 Archive SHA256 6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb
 
 2. OpenAI Whisper multilingual Base weights, converted for whisper.cpp. MIT.
+Included only in Portable. В архив Lite модель Base не входит.
 https://github.com/openai/whisper#license
 https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base.bin
 See licenses/Whisper-model-LICENSE.txt.
@@ -21,9 +22,9 @@ Base SHA256 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
 
 DOWNLOADED DIRECTLY ON THE USER'S PC • ЗАГРУЖАЮТСЯ НА ПК ПОЛЬЗОВАТЕЛЯ
 
-These files are excluded from the public ZIP. URLs and SHA256 checks are in
+These components are downloaded as needed. URLs and SHA256 checks are in
 source/Components.cs and source/Transcriber.cs. Terms and notices follow.
-Эти файлы исключены из публичного ZIP. Ссылки и хеши приведены в исходниках.
+Эти компоненты скачиваются при необходимости. Ссылки и хеши приведены в исходниках.
 Перед использованием ознакомьтесь с условиями поставщиков.
 
 3. FFmpeg 9.0.2 essentials x64, separate executable by Gyan Doshi. GPLv3.
@@ -71,3 +72,12 @@ Display advances adjusted for headings.
 Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
 SIL Open Font License 1.1 — licenses/Manrope.txt
 Шрифты созданы на основе Manrope и загружаются только для процесса MeetingText.
+
+Optional NVIDIA CUDA acceleration / Дополнительное ускорение NVIDIA CUDA
+The portable ZIP does not contain the CUDA package. If selected, MeetingText downloads
+the Windows x64 CUDA build of whisper.cpp b5454 directly from the upstream release.
+https://github.com/ggml-org/whisper.cpp/releases/tag/b5454
+NVIDIA runtime components are subject to NVIDIA terms. Review before use.
+https://docs.nvidia.com/cuda/eula/index.html
+При выборе CUDA программа скачивает пакет с GitHub. Библиотеки NVIDIA
+распространяются на условиях NVIDIA и не входят в лицензию MIT проекта.
