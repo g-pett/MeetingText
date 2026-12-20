@@ -135,16 +135,16 @@ namespace MeetingText {
   }
   void PlacePlanning(int x,int y,int w){
    for(int i=0;i<3;i++){
-    Place(devices[i],x+i*84,y+229,80,40);
+    Place(devices[i],x+i*73,y+199,70,36);
     Place(plans[i],right+22,PlanTop+i*PlanRowHeight,w-right-67,PlanRowHeight-5);
    }
    Place(alternatives,w-207,PlanTop-43,165,36);
-   Place(models,right+22,end-164,w-right-67,45);
+   Place(models,right+22,end-115,Math.Min(290,w-right-350),38);
    if(InPlan)Place(log,right+22,end-49,110,41);
    if(result!=null&&!browsing&&!logging){
-    Place(versions,right+22,end-57,155,42);
-    Place(log,right+184,end-57,107,42);
-    Place(folder,w-344,end-57,146,42);Place(saveAs,w-192,end-57,148,42);
+    Place(versions,right+22,end-56,150,40);
+    Place(log,right+178,end-56,100,40);
+    Place(folder,w-344,end-56,146,40);Place(saveAs,w-192,end-56,148,40);
    }
   }
   void PaintChoice(Graphics g,Tile b,int w,int h,bool focus){
@@ -187,23 +187,20 @@ namespace MeetingText {
   void PaintPlanning(Graphics g,int w){
    int y=(int)(devices[0].Top/scale);
    Txt(g,"Устройство",33,y-25,250,22,13,dim);
-   Glyph(g,"cpu",36,y+47,16,mint);Txt(g,EngineLabel(),57,y+43,229,24,12,dim);
-   using(var pen=new Pen(line))g.DrawLine(pen,35,y+82,282,y+82);
+   Glyph(g,"cpu",36,y+43,16,mint);Txt(g,EngineLabel(),57,y+39,right-87,24,12,dim);
+   using(var pen=new Pen(line))g.DrawLine(pen,35,y+74,right-36,y+74);
    int x=right+22,width=w-right-67;
    if(browsing){
-    if(HistoryCount<=6){
-     LocalBadge(g,x,end-53);
-     RightText(g,"Сохранено версий  ·  "+HistoryCount,w-46,end-53,265,31,13,dim);
-    }
+    LocalBadge(g,x,end-53);
+    RightText(g,"Сохранено версий  ·  "+HistoryCount,w-46,end-53,265,31,13,dim);
     return;
    }
-   if(logging)return;
    if(cancellation!=null){
     RightText(g,modelNames[model]+"   ·   "+(runningGpu?"GPU":"CPU"),w-46,top+12,320,40,13,dim,true);
-    LocalBadge(g,x+129,end-52);
-   }else if(result!=null){
-    Txt(g,"Повторная расшифровка",x,end-198,255,28,14,ink,true);
-    RightText(g,"Предыдущая версия сохранится",w-46,end-198,width-260,28,12,dim);
+    LocalBadge(g,w-365,end-45);
+   }else if(logging)return;
+   else if(result!=null){
+    // The model selector and repeat button provide the action; keep the footer compact.
    }else if(InPlan){
     var estimate=estimates[model]??new TimeEstimate();
     bool known=estimate.Seconds>0;

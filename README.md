@@ -6,8 +6,8 @@
 <p align="center">Перетащите аудио или видео в окно, сравните время обработки на разных моделях и получите текст с таймкодами. Повторный запуск сохранит новую версию расшифровки.</p>
 
 <p align="center">
-  <strong>Windows x64</strong>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Portable-win-x64.zip"><strong>↓ Portable</strong></a>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Lite-win-x64.zip"><strong>↓ Lite</strong></a><br>
-  <a href="https://github.com/g-pett/MeetingText/releases/tag/v1.5.0">v1.5.0</a>　·　<b>Русский</b>　·　<a href="README.en.md">English</a>
+  <strong>Windows x64</strong>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Portable-win-x64.zip"><strong>↓ Portable</strong></a>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Lite-win-x64.zip"><strong>↓ Lite</strong></a><br>
+  <a href="https://github.com/g-pett/MeetingText/releases/tag/v1.6.0">v1.6.0</a>　·　<b>Русский</b>　·　<a href="README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -17,13 +17,22 @@
 <p align="center"><sub>Тёмная и светлая темы. Нажмите на снимок, чтобы увеличить.</sub></p>
 
 <details>
-<summary>Ещё скриншоты 1.5.0 · Обработка, результат, словарь и обновления</summary>
+<summary>Ещё скриншоты 1.6.0 · Обработка, результат, словарь, история и выбор модели</summary>
 
 <a href="docs/media/processing.png"><img src="docs/media/processing.png" width="49%" alt="Обработка"></a>
 <a href="docs/media/result.png"><img src="docs/media/result.png" width="49%" alt="Результат и повторный запуск"></a>
 <a href="docs/media/dark-CreateDictionary.png"><img src="docs/media/dark-CreateDictionary.png" width="49%" alt="Словарь"></a>
-<a href="docs/media/light-CreateAbout.png"><img src="docs/media/light-CreateAbout.png" width="49%" alt="О программе и обновления"></a>
+<a href="docs/media/versions.png"><img src="docs/media/versions.png" width="49%" alt="История версий"></a>
+<a href="docs/media/planning.png"><img src="docs/media/planning.png" width="49%" alt="Выбор модели"></a>
 </details>
+
+## Что нового в 1.6.0
+
+- Интерактивная расшифровка: наведение и подсветка активной реплики, прослушивание кликом по всему блоку, плавная перемотка по форме волны.
+- Компактный плеер: ±5 секунд, скорость 0,75–2× и автопрокрутка за воспроизведением.
+- Поиск по тексту и именам участников, редактирование реплик и отмена последней правки. Изменения сохраняются в TXT и SRT.
+- Из редактора можно добавлять несколько исправлений в словарь.
+- Вертикальная прокрутка истории и версий, тематические полосы прокрутки, более плотный интерфейс и обновлённая анимация обработки.
 
 ## Первая расшифровка
 
@@ -58,7 +67,7 @@
 
 ## Как проверить результат
 
-Нажмите на таймкод рядом с именем, чтобы услышать реплику. Перемещаться по записи можно и по звуковой волне. Через **Имена участников** замените номера именами, затем нажмите **Копировать** или **Открыть папку**.
+Нажмите на реплику, чтобы услышать её. Перетаскивайте указатель по звуковой волне, используйте кнопки ±5 секунд и скорость. Поиск под плеером находит текст и имена участников. Значок карандаша включает редактирование реплик, стрелка отменяет последнюю правку. В окне правки можно добавить исправления в словарь. Через **Имена участников** замените номера именами. **Экспорт TXT** сохраняет отдельную копию уже автоматически сохранённого текста.
 
 > **Пример TXT**<br>
 > [00:00:12] Анна: Давайте сверим планы на неделю. Когда покажем первый прототип?<br>
@@ -126,14 +135,14 @@ Windows 10 версии 1803 или новее либо Windows 11, x64, .NET Fr
 
 Используется первая аудиодорожка. Программа различает голоса в пределах одной встречи. Короткие ответы, одновременная речь, имена и термины стоит перепроверить. Длинные записи загружаются в память целиком.
 
-## Проверка сборки 1.5.0
+## Проверка сборки 1.6.0
 
 Сборка без цифровой подписи. Windows может предупредить о неизвестном издателе. При разработке антивирус остановил два вспомогательных тестовых приложения. Их нет в архивах. Причина срабатывания не подтверждена.
 
-До запуска сравните SHA-256 своего ZIP с контрольной суммой для [Portable](https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Portable-win-x64.zip.sha256) или [Lite](https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Lite-win-x64.zip.sha256). В PowerShell из папки загрузки выполните следующую команду, заменив Portable на Lite для компактной версии.
+До запуска сравните SHA-256 своего ZIP с контрольной суммой для [Portable](https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Portable-win-x64.zip.sha256) или [Lite](https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Lite-win-x64.zip.sha256). В PowerShell из папки загрузки выполните следующую команду, заменив Portable на Lite для компактной версии.
 
 ~~~powershell
-Get-FileHash .\MeetingText-1.5.0-Portable-win-x64.zip -Algorithm SHA256
+Get-FileHash .\MeetingText-1.6.0-Portable-win-x64.zip -Algorithm SHA256
 ~~~
 
 Контрольная сумма подтверждает совпадение файлов. При предупреждении антивируса остановитесь и сохраните отчёт. Не отключайте защиту.

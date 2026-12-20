@@ -155,7 +155,8 @@ namespace MeetingText {
   }
   void SetupPreferences(){
    glossary=Add("Словарь","button","book",EditTerms);
-   updates=Add("О программе","button","info",ShowAbout);
+   updates=Add("","chrome","info",ShowAbout);
+   updates.AccessibleName="О программе";
    UpdateIndicators();
    try{
     if(File.Exists(updatePath)){
@@ -184,7 +185,7 @@ namespace MeetingText {
   void UpdateIndicators(){
    if(IsDisposed)return;
    updates.Invalidate();
-   tips.SetToolTip(updates,available==null?"Версия и обновления":"Доступно обновление "+available);
+   tips.SetToolTip(updates,available==null?"О программе · версия и обновления":"О программе · доступно обновление "+available);
    if(refreshAbout!=null)refreshAbout();
   }
   async void CheckUpdates(bool manual){
@@ -259,6 +260,7 @@ namespace MeetingText {
    Caption(window,"Имена появятся в тексте и в файле TXT.",23,52,478,26,dim,13);
    var panel=new Panel{Name="Participants",AutoScroll=true,Bounds=new Rectangle(P(22),P(89),P(486),P(height-166))};
    window.Controls.Add(panel);
+   StyleScroll(panel);
    for(int i=0;i<names.Length;i++){
     string label="Участник "+(i+1);
     Caption(panel,label,0,i*47,139,36,dim);
@@ -344,6 +346,7 @@ namespace MeetingText {
     BackColor=field,ForeColor=ink,BorderStyle=BorderStyle.None,Text=original,
     AccessibleName="Словарь",Bounds=new Rectangle(P(35),P(133),P(546),P(179))};
    dialog.Controls.Add(box);
+   StyleScroll(box);
    dialog.Paint+=delegate(object sender,PaintEventArgs e){
     var g=e.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
     Box(g,23,120,569,205,12,field,box.Focused?mint:line);

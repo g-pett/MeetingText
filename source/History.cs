@@ -102,7 +102,7 @@ sealed partial class MainForm {
  }
  void ShowVersions(){
   if(result==null||cancellation!=null)return;
-  Pause();VersionsOnly=true;browsing=true;page=0;logging=false;RefreshUI();
+  Pause();VersionsOnly=true;browsing=true;logging=false;RefreshUI();historyList.AutoScrollPosition=System.Drawing.Point.Empty;
  }
  void RelinkSource(string path){
   var updated=entries.Select(a=>(string[])a.Clone()).ToList();

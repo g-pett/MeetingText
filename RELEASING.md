@@ -1,4 +1,4 @@
-# Подготовка релиза / Release guide · v1.5.0
+# Подготовка релиза / Release guide · v1.6.0
 
 ## Русский
 
@@ -24,7 +24,7 @@ python release.py
 
 ### Публикация
 
-Создайте релиз GitHub с тегом `v1.5.0` на проверенном коммите. Укажите, подписана ли сборка, и напомните о резервной копии истории перед обновлением. Прикрепите четыре файла из таблицы ниже. Сохраните точное имя Portable, по нему предыдущие версии проверяют доступность обновления.
+Создайте релиз GitHub с тегом `v1.6.0` на проверенном коммите. Укажите, подписана ли сборка, и напомните о резервной копии истории перед обновлением. Прикрепите четыре файла из таблицы ниже. Сохраните точное имя Portable, по нему предыдущие версии проверяют доступность обновления.
 
 Проверьте ссылки в обоих README и контрольные суммы опубликованных архивов. GitHub упакует исходный код автоматически. Рабочая папка может содержать личные записи и дополнительные компоненты. Не публикуйте её целиком.
 
@@ -44,7 +44,7 @@ The `release.py` script verifies dependency checksums, builds the app and create
 
 ### Publishing
 
-Create a GitHub release tagged `v1.5.0` at the tested commit. State whether the build is signed and remind users to back up history before updating. Attach the four files below. Keep the exact Portable filename so previous versions can detect the update.
+Create a GitHub release tagged `v1.6.0` at the tested commit. State whether the build is signed and remind users to back up history before updating. Attach the four files below. Keep the exact Portable filename so previous versions can detect the update.
 
 Verify both READMEs’ download links and the published ZIP checksums. GitHub generates source archives automatically. Keep populated working directories private, as they can contain recordings and separately licensed components.
 
@@ -52,5 +52,5 @@ Verify both READMEs’ download links and the published ZIP checksums. GitHub ge
 
 | ZIP | SHA-256 |
 | --- | --- |
-| `MeetingText-1.5.0-Portable-win-x64.zip` | `MeetingText-1.5.0-Portable-win-x64.zip.sha256` |
-| `MeetingText-1.5.0-Lite-win-x64.zip` | `MeetingText-1.5.0-Lite-win-x64.zip.sha256` |
+| `MeetingText-1.6.0-Portable-win-x64.zip` | `MeetingText-1.6.0-Portable-win-x64.zip.sha256` |
+| `MeetingText-1.6.0-Lite-win-x64.zip` | `MeetingText-1.6.0-Lite-win-x64.zip.sha256` |

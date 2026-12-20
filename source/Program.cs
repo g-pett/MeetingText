@@ -11,8 +11,8 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("MeetingText")]
 [assembly: AssemblyProduct("MeetingText")]
-[assembly: AssemblyVersion("1.5.0.0")]
-[assembly: AssemblyInformationalVersion("1.5.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyInformationalVersion("1.6.0")]
 namespace MeetingText {
 static class Program {
  [STAThread] static int Main(string[] args) {
@@ -51,7 +51,7 @@ static class Program {
 sealed partial class MainForm:Form {
  readonly string root;
  readonly TextBox input=new TextBox(),destination=new TextBox(),details=new TextBox();
- readonly RichTextBox transcript=new RichTextBox();
+ readonly CueTextBox transcript=new CueTextBox();
  readonly Label state=new SmoothLabel(),elapsed=new SmoothLabel();
  readonly Stopwatch watch=new Stopwatch();
  readonly ToolTip tips=new ToolTip();
@@ -75,6 +75,8 @@ sealed partial class MainForm:Form {
  Color ink{get{return Pair("eff4fe","15283c");}}
  Color dim{get{return Pair("a4b7ce","52687f");}}
  Color mint{get{return Pair("64e6cd","007b70");}}
+ Color SelectionFill{get{return Mix(card,mint,light?.067f:.075f);}}
+ Color SelectionEdge{get{return Mix(line,mint,.45f);}}
  Color violet{get{return Pair("afa5ff","6652c4");}}
  int P(float n){return (int)Math.Round(n*scale);}
  static Color Mix(Color a,Color b,float t){return Color.FromArgb((int)(a.R+(b.R-a.R)*t),(int)(a.G+(b.G-a.G)*t),(int)(a.B+(b.B-a.B)*t));}
@@ -137,7 +139,17 @@ sealed partial class MainForm:Form {
      g.DrawArc(p,3,3,18,18,188,144);Stroke(g,p,20,2,20,8,14,8);
      g.DrawArc(p,3,3,18,18,8,144);Stroke(g,p,4,22,4,16,10,16);break;
     case "trash":Stroke(g,p,3,6,21,6);Stroke(g,p,9,6,9,3,15,3,15,6);Stroke(g,p,5,7,6,21,18,21,19,7);Stroke(g,p,10,10,10,17);Stroke(g,p,14,10,14,17);break;
-    case "pause":p.Width=5;Stroke(g,p,7,5,7,19);Stroke(g,p,17,5,17,19);break;
+    case "search":g.DrawEllipse(p,3,3,13,13);Stroke(g,p,15,15,21,21);break;
+    case "pause":using(var a=Round(5,3,5,18,2))g.FillPath(fill,a);using(var a=Round(14,3,5,18,2))g.FillPath(fill,a);break;
+    case "back5":case "forward5":
+     var mirror=g.Save();if(id=="forward5"){g.TranslateTransform(24,0);g.ScaleTransform(-1,1);}
+     g.DrawArc(p,3,3,18,18,-135,285);Stroke(g,p,3,2,3,8,9,8);g.Restore(mirror);
+     using(var f=new Font("Segoe UI",10,FontStyle.Bold,GraphicsUnit.Pixel))
+     using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+      g.DrawString("5",f,fill,new RectangleF(0,0,24,24),fmt);break;
+    case "follow":Stroke(g,p,3,5,15,5);Stroke(g,p,3,10,12,10);Stroke(g,p,3,15,12,15);Stroke(g,p,18,9,18,21,14,17);Stroke(g,p,18,21,22,17);break;
+    case "pencil":Stroke(g,p,4,16,16,4,20,8,8,20,3,21,4,16);Stroke(g,p,13,7,17,11);break;
+    case "undo":Stroke(g,p,3,9,8,4);Stroke(g,p,3,9,8,14);g.DrawArc(p,5,8,16,12,-90,180);break;
     case "history":g.DrawArc(p,3,3,18,18,193,321);Stroke(g,p,2,4,2,10,8,10);Stroke(g,p,12,7,12,12,16,14);break;
     case "system":g.DrawRectangle(p,2,4,20,13);Stroke(g,p,12,17,12,21);Stroke(g,p,8,21,16,21);break;
     case "left":Stroke(g,p,15,5,8,12,15,19);break;
@@ -199,15 +211,27 @@ sealed partial class MainForm:Form {
     f.PaintChoice(g,this,w,h,Focused&&ShowFocusCues);return;
    }
    if(header){fg=f.ink;bg=f.field;edge=f.line;accent=f.mint;}
-   if(this==f.recent||this==f.output||this==f.glossary||this==f.updates){
+   if(this==f.recent||this==f.output||this==f.glossary){
     if((hover>0||Focused&&ShowFocusCues)&&Enabled)Box(g,1,1,w-3,h-3,10,Mix(f.card,f.field,hover),Focused&&ShowFocusCues?f.violet:Mix(f.card,f.line,hover));
     CenterAction(g,Text,icon,w,h,13,17,Enabled?f.mint:f.dim,Enabled?f.ink:f.dim,false);
-    if(this==f.updates&&f.available!=null)using(var a=new SolidBrush(f.mint))g.FillEllipse(a,w-12,7,6,6);
+    return;
+   }
+   if(this==f.play||this==f.followCue||this==f.editCue||this==f.speedCue||this==f.skipBack||this==f.skipForward||this==f.prevMatch||this==f.nextMatch||this==f.undoCue){
+    bool selected=this==f.play||active;
+    Color fillColor=selected?f.SelectionFill:Mix(f.card,f.field,hover);
+    Color border=selected?f.SelectionEdge:Mix(f.card,f.line,hover);
+    if(this==f.speedCue){fillColor=f.field;border=f.line;}
+    if(Enabled&&(selected||hover>0||this==f.speedCue||Focused&&ShowFocusCues))
+     Box(g,1,1,w-3,h-3,8,fillColor,Focused&&ShowFocusCues?f.violet:border);
+    if(this==f.speedCue)Txt(g,Text,0,0,w,h-2,12,fg,true,true);
+    else Glyph(g,icon,w/2-9,h/2-9,18,Enabled?(selected?f.mint:f.dim):Mix(f.card,f.dim,.55f));
     return;
    }
    if(kind=="chrome"){
-    if(over||Focused&&ShowFocusCues)Box(g,2,2,w-5,h-5,8,over&&icon=="close"?Hex("c04851"):f.field,f.violet);
-    Glyph(g,icon,w/2-9,h/2-9,18,over&&icon=="close"?Color.White:f.ink);return;
+    if(active||over||Focused&&ShowFocusCues)Box(g,2,2,w-5,h-5,8,over&&icon=="close"?Hex("c04851"):active?Mix(f.field,f.mint,.13f):f.field,active?f.mint:f.violet);
+    Glyph(g,icon,w/2-10,h/2-10,20,!Enabled?f.dim:over&&icon=="close"?Color.White:active?f.mint:f.ink);
+    if(this==f.updates&&f.available!=null)using(var a=new SolidBrush(f.mint))g.FillEllipse(a,w-11,6,6,6);
+    return;
    }
    if(kind=="drop"){
     Box(g,2,2,w-5,h-5,16,Mix(bg,accent,f.dragging?.18f:.04f),Mix(edge,accent,.6f+hover*.4f));
@@ -317,7 +341,8 @@ sealed partial class MainForm:Form {
   names=Add("Имена участников","button","people",delegate{try{if(result.Speakers.Rename(this,result.TextPath)){result.Text=result.Speakers.Render();RenderText();state.Text="Имена сохранены";}}catch(Exception ex){ShowError(ex.Message);}});
   copy=Add("Копировать","button","copy",delegate{try{Clipboard.SetText(result.Text);state.Text="Текст скопирован";}catch(Exception ex){ShowError(ex.Message);}});
   folder=Add("Открыть папку","button","folder",()=>OpenFolder(Path.GetDirectoryName(result.TextPath)));
-  saveAs=Add("Сохранить TXT","button","save",SaveTranscript);
+  saveAs=Add("Экспорт TXT","button","save",SaveTranscript);
+  tips.SetToolTip(saveAs,"Сохранить копию расшифровки в другом месте. Рабочий TXT обновляется автоматически.");
   log=Add("Журнал","button","log",delegate{logging=!logging;RefreshUI();});
   foreach(TextBoxBase t in new TextBoxBase[]{transcript,details}){
    t.ReadOnly=true;t.Multiline=true;t.BorderStyle=BorderStyle.None;t.WordWrap=true;Controls.Add(t);
@@ -325,6 +350,7 @@ sealed partial class MainForm:Form {
   transcript.DetectUrls=false;transcript.EnableAutoDragDrop=false;transcript.ScrollBars=RichTextBoxScrollBars.Vertical;
   transcript.Font=Face(P(15),FontStyle.Regular);
   details.ScrollBars=ScrollBars.Vertical;
+  StyleScroll(transcript);StyleScroll(details);
   foreach(var l in new[]{state,elapsed}){l.TextAlign=ContentAlignment.MiddleLeft;l.AutoEllipsis=true;Controls.Add(l);}
   elapsed.TextAlign=ContentAlignment.MiddleRight;
   state.Text="Выберите запись";
@@ -346,26 +372,37 @@ sealed partial class MainForm:Form {
 
  void Arrange(){
   int w=(int)(ClientSize.Width/scale);
-  left=16;top=84;right=318;end=(int)(ClientSize.Height/scale)-16;
-  int x=left+19,y=top,pad=Math.Max(0,(end-top-589)/8);
+  left=16;top=72;right=282;end=(int)(ClientSize.Height/scale)-12;
+  int x=left+19,y=top,pad=0;
   LayoutExtra(w);
-  Place(file,x,y+50,248,67);
+  Place(file,x,y+44,216,60);
   y+=pad;
-  Place(lang,x,y+149,248,46);
+  Place(lang,x,y+132,216,42);
   y+=pad;
   int planningY=y;
   y+=pad;
-  Place(voices,x,y+329,248,34);
-  Place(number,x,y+373,248,46);
-  y+=pad;Place(wav,x,separate?y+432:(int)(number.Top/scale),248,34);
-  Place(output,x,end-112,248,40);
-  Place(start,x,end-63,248,50);
-  Place(names,w-386,top+12,188,42);Place(copy,w-190,top+12,144,42);
+  Place(voices,x,y+294,216,34);
+  Place(number,x,y+334,216,42);
+  y+=pad;Place(wav,x,separate?y+387:(int)(number.Top/scale),216,34);
+  Place(output,x,end-99,216,36);
+  Place(start,x,end-57,216,46);
+  Place(names,w-386,top+9,188,38);Place(copy,w-190,top+9,144,38);
   foreach(var t in new TextBoxBase[]{details})t.SetBounds(P(right+23),P(top+82),P(w-right-69),P(end-top-198));
   state.SetBounds(P(right+22),P(end-98),P(w-right-157),P(30));
   elapsed.SetBounds(P(w-125),P(end-98),P(80),P(30));
   Place(log,right+22,end-57,114,42);Place(folder,w-386,end-57,166,42);Place(saveAs,w-212,end-57,166,42);
   PlacePlanning(x,planningY,w);
+  if(cancellation!=null&&!browsing){
+   Place(log,right+22,end-49,114,38);
+   state.SetBounds(P(right+148),P(end-45),P(Math.Max(1,w-right-525)),P(30));
+   elapsed.SetBounds(P(w-125),P(end-45),P(80),P(30));
+   details.SetBounds(P(right+23),P(top+82),P(w-right-69),P(end-top-156));
+  }
+  if(result!=null&&!browsing&&!logging){
+   int statusX=(int)Math.Ceiling(models.Right/scale)+12;
+   state.SetBounds(P(statusX),P(end-113),P(Math.Max(1,w-46-statusX)),P(35));
+   elapsed.SetBounds(P(w-125),P(end-74),P(80),P(15));
+  }
  }
  void RefreshUI(){
   bool busy=cancellation!=null,ready=result!=null;
@@ -392,7 +429,7 @@ sealed partial class MainForm:Form {
   Invalidate(true);
  }
  void SetBusy(bool busy){
-  if(busy){historyName=null;result=null;transcript.Clear();logging=false;shown=target=0;}
+  if(busy){historyName=null;result=null;transcript.Clear();logging=false;shown=target=0;doc=null;matches.Clear();}
   else{phase=0;shown=target;}
   RefreshUI();
  }
@@ -413,6 +450,7 @@ sealed partial class MainForm:Form {
  }
  void RenderText(){
   if(result==null)return;
+  if(RenderEditor())return;
   var handle=transcript.Handle; int pos=transcript.SelectionStart;
   if(result.Speakers==null){transcript.Text=Dialogue.Timed(result.SrtPath,result.Text);transcript.SelectAll();transcript.SelectionColor=ink;}
   else {try{transcript.Rtf=result.Speakers.Styled(ink,dim,mint,violet);}catch(ArgumentException){transcript.Text=result.Text;}}
@@ -431,8 +469,8 @@ sealed partial class MainForm:Form {
   if(cancellation!=null){
    elapsed.Text=watch.Elapsed.ToString(@"hh\:mm\:ss");if(!logging)phase+=.045f;
    AdvanceProgress();
-   if(!logging)Invalidate(new Rectangle(P(right+18),P((end+top)/2-180),ClientSize.Width-P(right+60),P(340)));
-   if(logging)Invalidate(new Rectangle(P(right),P(end-112),ClientSize.Width-P(right),P(10)));
+   if(!logging)Invalidate(new Rectangle(P(right+22),P((end+top)/2-190),Math.Max(1,ClientSize.Width-P(right+68)),P(340)));
+   if(logging)Invalidate(new Rectangle(P(right+20),P(end-61),ClientSize.Width-P(right+64),P(6)));
   }
   if(InPlan&&ContainsFocus){
    run=true;phase+=.024f;
@@ -458,12 +496,12 @@ sealed partial class MainForm:Form {
   base.OnPaint(e);if(log==null||end<=top)return;
   var g=e.Graphics;g.ScaleTransform(scale,scale);g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;g.SmoothingMode=SmoothingMode.AntiAlias;
   int w=(int)(ClientSize.Width/scale);
-  if(e.ClipRectangle.Top<P(69)){
-   using(var b=new SolidBrush(card))g.FillRectangle(b,0,0,w+1,68);
-   var save=g.Save();g.TranslateTransform(4,-2);g.ScaleTransform(.64f,.64f);Brand(g);g.Restore(save);
-   Txt(g,"MeetingText",63,0,162,67,23,ink,true);
-   Box(g,222,22,52,23,6,field,line);Txt(g,Release.Current.ToString(3),222,22,52,23,12,dim,true,true);
-   using(var sep=new Pen(line))g.DrawLine(sep,0,68,w,68);
+  if(e.ClipRectangle.Top<P(57)){
+   using(var b=new SolidBrush(card))g.FillRectangle(b,0,0,w+1,56);
+   var save=g.Save();g.TranslateTransform(4,-7);g.ScaleTransform(.64f,.64f);Brand(g);g.Restore(save);
+   Txt(g,"MeetingText",63,0,162,55,23,ink,true);
+   Box(g,222,16,52,23,6,field,line);Txt(g,Release.Current.ToString(3),222,16,52,23,12,dim,true,true);
+   using(var sep=new Pen(line))g.DrawLine(sep,0,56,w,56);
   }
   if(e.ClipRectangle.Bottom<P(top))return;
   if(InPlan&&PlanWaveBounds().Contains(e.ClipRectangle)){
@@ -471,14 +509,12 @@ sealed partial class MainForm:Form {
    PaintPlanning(g,w);return;
   }
   if(e.ClipRectangle.Left>=P(right+10)&&e.ClipRectangle.Top>=P(top+68)&&e.ClipRectangle.Bottom<=P(end-109)){
-   if(cancellation!=null&&!logging&&!browsing){
-    using(var fill=new SolidBrush(card))g.FillRectangle(fill,right+12,top+69,w-right-44,end-top-178);Wave(g,right+42,(top+end)/2-10,w-right-108);return;
-   }
-   if(play.Visible&&!logging&&result!=null){
-    using(var fill=new SolidBrush(card))g.FillRectangle(fill,right+158,top+69,w-right-190,62);Player(g,w);return;
+   if(play.Visible&&!logging&&result!=null&&e.ClipRectangle.Top>=P(top+72)&&e.ClipRectangle.Bottom<=P(top+119)
+      &&e.ClipRectangle.Left>=P(right+128)&&e.ClipRectangle.Right<=P(w-128)){
+    using(var fill=new SolidBrush(card))g.FillRectangle(fill,right+128,top+72,w-right-256,47);Player(g,w);return;
    }
   }
-  Box(g,left,top,287,end-top,16,card,line);Box(g,right,top,w-right-16,end-top,16,card,line);
+  Box(g,left,top,right-left-15,end-top,14,card,line);Box(g,right,top,w-right-16,end-top,14,card,line);
   Txt(g,"Запись",33,top+8,220,36,18,ink,true);
   Txt(g,browsing?(VersionsOnly?"Версии записи":"История"):logging?"Журнал":cancellation==null&&result==null?"Новая запись":cancellation!=null&&downloading?"Загрузка компонентов":"Расшифровка",right+22,top+12,233,40,18,ink,true);
   Txt(g,"Язык записи",33,(int)(lang.Top/scale)-24,280,22,13,dim);
@@ -486,12 +522,11 @@ sealed partial class MainForm:Form {
 
   using(var p=new Pen(line,2)){
    g.DrawLine(p,right+22,top+66,w-46,top+66);
-   if(!browsing)g.DrawLine(p,right+22,end-(InPlan?56:107),w-46,end-(InPlan?56:107));
-   if(logging&&shown>0&&!browsing&&cancellation!=null){p.Color=mint;p.Width=3;g.DrawLine(p,right+22,end-107,right+22+(w-right-68)*shown/100,end-107);}
+   if(!browsing){int footerLine=cancellation!=null?end-58:result!=null&&!logging?end-125:end-(InPlan?56:107);g.DrawLine(p,right+22,footerLine,w-46,footerLine);}
+   if(logging&&shown>0&&!browsing&&cancellation!=null){p.Color=mint;p.Width=3;g.DrawLine(p,right+22,end-58,right+22+(w-right-68)*shown/100,end-58);}
   }
   if(browsing){
    if(HistoryCount==0)Txt(g,"Здесь появятся готовые расшифровки",right,top+110,w-right-24,42,16,dim,false,true);
-   else if(HistoryCount>6)Txt(g,(page+1)+" / "+((HistoryCount+5)/6),right,end-66,w-right-24,40,15,dim,false,true);
   }else if(!logging){
    if(cancellation!=null)Wave(g,right+42,(top+end)/2-10,w-right-108);
    else if(result!=null)Player(g,w);

@@ -45,6 +45,7 @@ namespace MeetingText {
      rows[i]=row;list.Controls.Add(row);
     }
     focused=Math.Max(0,selected);
+    if(labels.Length>6)form.StyleScroll(list);
    }
    internal void Open(){
     form.Controls.Add(this);BringToFront();

@@ -1,12 +1,11 @@
 # MeetingText · Планы / Roadmap
 
-В [версии 1.5](../README.md) можно оценить время обработки до запуска и повторить расшифровку с другой моделью, сохранив обе версии. Словарь можно переносить в TXT. Проверка обновлений доступна в разделе «О программе». Состав и порядок следующих выпусков могут измениться.
+В [версии 1.6](../README.md) доступны интерактивные реплики, поиск, редактирование, прокрутка версий и компактный плеер. Состав и порядок следующих выпусков могут измениться.
 
-[Version 1.5](../README.en.md) estimates processing time before you start and lets you rerun a recording with a different model while keeping both results. You can transfer a glossary as a TXT file and check for updates under About. The following ideas and their order may change.
+[Version 1.6](../README.en.md) adds interactive cues, search, editing, scrollable version history and a compact player. The following ideas and their order may change.
 
 | Версия / Version | Что рассматриваем | Under consideration |
 | --- | --- | --- |
-| 1.6 | Прослушивание по клику на реплику, плавная перемотка, поиск и исправление текста и говорящих | Click a line to play it, drag to seek, search and edit text and speaker labels |
 | 1.7 | Обработка длинных записей по частям, пауза, продолжение после сбоя, выбор нагрузки на ПК | Process long recordings in chunks, pause, recover after interruption and control resource use |
 | 1.8 | Очередь файлов, Markdown и DOCX, перенос истории, английский интерфейс | Queue files, export Markdown and DOCX, transfer history and switch to English |
 | 1.9 | Запись микрофона и звука компьютера на отдельных дорожках | Record the microphone and system audio on separate tracks |

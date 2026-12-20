@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 
 root = Path(__file__).resolve().parent
-version = '1.5.0'
+version = '1.6.0'
 base_model = 'models/ggml-base.bin'
 common = ('MeetingText.exe.config', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt',
           'licenses/SharpZipLib.txt', 'licenses/Manrope.txt')
@@ -41,6 +41,13 @@ Base доступна в меню «Другие модели». Время за
 FFmpeg и недостающих компонентов. Готовые части загрузок хранятся
 в temp/downloads до завершения загрузки. Условия в THIRD-PARTY-NOTICES.txt.
 Запись и расшифровка остаются на компьютере.
+
+В готовой расшифровке нажмите реплику для прослушивания. Перемещайте
+указатель по волне, используйте кнопки ±5 секунд и скорость. Поиск по
+тексту и именам участников доступен под плеером. Значок карандаша
+включает редактирование реплик. Правки автоматически сохраняются в TXT
+и SRT. Стрелка отменяет последнюю правку в открытой расшифровке.
+Экспорт TXT сохраняет отдельную копию.
 
 Откройте «Словарь» для импорта и экспорта TXT в UTF-8. Укажите по одному
 термину на строку или пару «Митинг текст = MeetingText». До 40 строк,
@@ -82,6 +89,12 @@ access to download FFmpeg and missing components. Completed download chunks
 are cached in temp/downloads until the download finishes. See
 THIRD-PARTY-NOTICES.txt for component terms. Recordings and transcripts
 stay on your computer.
+
+Click a transcript cue to play it. Drag the waveform cursor, use the
+five-second skip buttons or change playback speed. Search for text or
+speaker names below the player. Enable editing with the pencil button.
+Edits are saved to TXT and SRT, with undo for the current transcript.
+Export TXT saves a separate copy.
 
 Open «Словарь» (Glossary) to import or export UTF-8 TXT. Use one term or
 one replacement such as “Meeting text = MeetingText” per line. Limits are
@@ -164,7 +177,7 @@ def build(output=root / 'dist'):
         '/reference:System.IO.Compression.dll', *map(str, sorted((root/'source/SharpZipLib').glob('*.cs'))),
         'source\\Desktop.cs', 'source\\Components.cs', 'source\\Speakers.cs', 'source\\Program.cs',
         'source\\Transcriber.cs', 'source\\Forecast.cs', 'source\\History.cs',
-        'source\\Planning.cs'], cwd=root, check=True)
+        'source\\Planning.cs', 'source\\Editor.cs', 'source\\ScrollRail.cs'], cwd=root, check=True)
     package(executable, output)
 
 

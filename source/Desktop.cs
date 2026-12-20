@@ -13,8 +13,9 @@ using System.Threading.Tasks;
 namespace MeetingText {
 sealed partial class MainForm {
  readonly string[] modes={"Как в системе","Светлая","Тёмная"};
- int mode,page;
+ int mode;
  readonly List<Tile> removeButtons=new List<Tile>();
+ Panel historyList;
  Tile clear;
  string downloadInfo,historyName;
  bool downloading;
@@ -34,12 +35,12 @@ sealed partial class MainForm {
   var kept=entries.ToList();
   if(idx<0)kept.Clear();else kept.RemoveAt(idx);
   try{WriteHistory(kept);}catch(Exception ex){ShowError("Не удалось сохранить историю. "+ex.Message);return;}
-  entries.Clear();entries.AddRange(kept);page=Math.Min(page,Math.Max(0,(HistoryCount-1)/6));RefreshUI();
+  entries.Clear();entries.AddRange(kept);RefreshUI();
  }
  string OutputPath(){return result==null?destination.Text:Path.GetDirectoryName(result.TextPath);}
 
  bool browsing;
- Tile recent,drop,back,next,play,mini,maxi,quit;
+ Tile recent,drop,latestRow,play,mini,maxi,quit;
  readonly List<Tile> rows=new List<Tile>();
  readonly List<string[]> entries=new List<string[]>();
  string stage="Подготовка";
@@ -62,32 +63,20 @@ sealed partial class MainForm {
   maxi=Add("","chrome","max",Zoom);
   quit=Add("","chrome","close",Close);
   mini.AccessibleName="Свернуть";maxi.AccessibleName="Развернуть";quit.AccessibleName="Закрыть";
-  recent=Add("История","theme","history",delegate{browsing=!browsing;VersionsOnly=false;page=0;logging=false;Pause();RefreshUI();});
+  recent=Add("История","theme","history",delegate{browsing=!browsing;VersionsOnly=false;logging=false;Pause();RefreshUI();if(browsing)historyList.AutoScrollPosition=Point.Empty;});
   drop=Add("Выбрать файл","drop","plus",()=>file.PerformClick());
-  back=Add("Назад","button","left",delegate{page--;RefreshUI();});
-  next=Add("Далее","button","right",delegate{page++;RefreshUI();});
   clear=Add("Очистить историю","button","trash",delegate{
-   if(VersionsOnly){VersionsOnly=false;page=0;RefreshUI();}
+   if(VersionsOnly){VersionsOnly=false;RefreshUI();historyList.AutoScrollPosition=Point.Empty;}
    else Forget(-1,true);
   });
-  for(int n=0;n<6;n++){
-   int idx=n;
-   var del=Add("","chrome","trash",()=>Forget(HistoryIndex(page*6+idx),true));
-   del.AccessibleName="Убрать из истории";tips.SetToolTip(del,"Убрать из истории, сохранив файлы");removeButtons.Add(del);
-   rows.Add(Add("","entry","wave",()=>Reopen(HistoryIndex((browsing?page*6:0)+idx))));
-  }
-  play=Add("Слушать","button","play",delegate{if(playing)Pause();else Seek(position);});
-  transcript.MouseClick+=delegate(object sender,MouseEventArgs e){
-   if(e.Button!=MouseButtons.Left||transcript.SelectionLength>0)return;
-   int offset=transcript.GetCharIndexFromPosition(e.Location);
-   string text=transcript.Text;
-   if(offset>=text.Length)return;
-   int first=offset==0?0:text.LastIndexOf('\n',offset-1)+1;
-   var m=Regex.Match(text.Substring(first,Math.Min(16,text.Length-first)),@"^(\d{2,}):(\d\d):(\d\d)");
-   TimeSpan stamp;
-   if(m.Success&&offset<first+m.Length&&TimeSpan.TryParseExact(m.Value,@"hh\:mm\:ss",null,out stamp))Seek((int)stamp.TotalMilliseconds);
-  };
-  tips.SetToolTip(transcript,"Нажмите на время, чтобы прослушать реплику");
+  historyList=new Panel{AutoScroll=true,BackColor=card,TabStop=true,Visible=false,AccessibleName="История и версии"};
+  Controls.Add(historyList);
+  StyleScroll(historyList);
+  latestRow=Add("","entry","wave",()=>Reopen(0));
+  play=Add("","chrome","play",delegate{if(playing)Pause();else Seek(position);});
+  play.AccessibleName="Слушать";tips.SetToolTip(play,"Слушать");
+  SetupEditor();
+  tips.SetToolTip(transcript,"Нажмите на реплику, чтобы прослушать её");
   try{ReadHistory();}
   catch(Exception){historyReadOnly=true;state.Text="Не удалось прочитать историю. Проверьте файл history.tsv.";}
   Resize+=delegate{
@@ -119,7 +108,7 @@ sealed partial class MainForm {
    var r=new TranscriptionResult{TextPath=a[0],Text=txt,SrtPath=srt,AudioPath=File.Exists(wavPath)?wavPath:null,Speakers=Dialogue.FromText(txt)};
    StopAudio();result=r;input.Text=a[1];peaks=null;length="Из истории";elapsed.Text="";
    currentEntry=a;RestoreOptions(a);
-   VersionsOnly=browsing=logging=false;page=0;details.Clear();shown=target=100;
+   VersionsOnly=browsing=logging=false;details.Clear();shown=target=100;
    historyName=EntryName(a);state.Text=File.Exists(input.Text)?ResultSummary():"Для повторной расшифровки выберите исходник при запуске";
    LoadAudio(r.AudioPath);ProbeInput();RefreshUI();RenderText();
   }catch(Exception ex){ShowError("Не удалось открыть результат. "+ex.Message);}
@@ -135,25 +124,22 @@ sealed partial class MainForm {
    Point p=PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
    int dx=p.X<6?-1:p.X>=ClientSize.Width-6?1:0,dy=p.Y<6?-1:p.Y>=ClientSize.Height-6?1:0;
    if(WindowState==FormWindowState.Normal&&(dx!=0||dy!=0))m.Result=(IntPtr)(dy<0?13+dx:dy>0?16+dx:dx<0?10:11);
-   else if(p.Y<P(68))m.Result=(IntPtr)2;
+   else if(p.Y<P(56))m.Result=(IntPtr)2;
   }
  }
  void LayoutExtra(int w){
-  Place(glossary,w-642,13,132,42);Place(updates,w-502,13,151,42);
-  Place(recent,w-343,13,132,42);Place(theme,w-196,13,44,42);
-  Place(mini,w-135,14,40,40);Place(maxi,w-91,14,40,40);Place(quit,w-47,14,40,40);
+  Place(glossary,w-518,7,132,42);
+  Place(recent,w-378,7,132,42);
+  Place(updates,w-240,7,40,42);Place(theme,w-196,7,44,42);
+  Place(mini,w-135,8,40,40);Place(maxi,w-91,8,40,40);Place(quit,w-47,8,40,40);
   int x=right+22,width=w-x-46;
   Place(clear,w-252,top+12,206,42);
   Place(play,x,top+78,132,46);
-  int rowHeight=Math.Min(70,(end-top-148)/6);
-  for(int i=0;i<rows.Count;i++){
-   int y=browsing?top+77+rowHeight*i:end-210+i*63;
-   Place(rows[i],x,y,browsing?width-50:width,browsing?rowHeight-3:62);
-   Place(removeButtons[i],x+width-44,y+(rowHeight-47)/2,42,42);
-  }
-  Place(back,x,end-67,120,42);Place(next,w-166,end-67,120,42);
+  historyList.SetBounds(P(x),P(top+77),P(width),P(Math.Max(60,end-top-138)));
+  LayoutHistoryRows();
+  Place(latestRow,x,end-210,width,62);
   Place(drop,x,top+82,width,end-top-(entries.Count==0?207:325));
-  transcript.SetBounds(P(x),P(top+139),P(width),P(end-top-343));
+  LayoutEditor(w);
  }
  void ExtraUI(){
   bool busy=cancellation!=null,empty=!busy&&result==null&&!logging&&!browsing;
@@ -161,20 +147,13 @@ sealed partial class MainForm {
   recent.Text=browsing?"Вернуться":"История";recent.Enabled=!busy;
   clear.Visible=browsing&&(entries.Count>0||VersionsOnly);
   clear.Text=VersionsOnly?"Вся история":"Очистить историю";clear.icon=VersionsOnly?"history":"trash";
-  int total=HistoryCount;
-  for(int i=0;i<removeButtons.Count;i++)removeButtons[i].Visible=browsing&&page*6+i<total;
+  historyList.Visible=browsing&&HistoryCount>0;
+  if(browsing)RefreshHistoryRows();
   theme.kind="chrome";theme.AccessibleName=modes[mode];tips.SetToolTip(theme,"Тема · "+modes[mode]);
   empty=empty&&input.Text=="";
   drop.Visible=empty;
-  for(int i=0;i<rows.Count;i++){
-   int n=HistoryIndex(browsing?page*6+i:i);
-   var b=rows[i];b.Visible=n<entries.Count&&(browsing||empty&&i==0);
-   if(b.Visible){
-    b.Text=EntryName(entries[n]);b.small=EntryDescription(entries[n]);
-    b.AccessibleName=b.Text+" · "+b.small;tips.SetToolTip(b,b.Text+"\n"+b.small);
-   }
-  }
-  back.Visible=next.Visible=browsing&&total>6;back.Enabled=page>0;next.Enabled=(page+1)*6<total;
+  latestRow.Visible=empty&&entries.Count>0;
+  if(latestRow.Visible)SetHistoryLabel(latestRow,entries[0]);
   if(logging)names.Visible=copy.Visible=folder.Visible=saveAs.Visible=false;
   if(browsing){transcript.Visible=details.Visible=names.Visible=copy.Visible=folder.Visible=saveAs.Visible=state.Visible=elapsed.Visible=log.Visible=false;}
   else{state.Visible=elapsed.Visible=true;}
@@ -189,8 +168,50 @@ sealed partial class MainForm {
   if(!busy&&result==null&&input.Text==""){start.Enabled=true;start.Text="Выбрать файл";start.icon="plus";}
   if(!busy&&browsing){start.Enabled=true;start.Text="Новая запись";start.icon="plus";}
   play.Visible=!browsing&&!logging&&result!=null;play.Enabled=!preparing&&(audio!=null||File.Exists(input.Text));
-  if(play.Visible&&!play.Enabled&&!preparing)play.Text="Нет аудио";
+  if(play.Visible&&!play.Enabled&&!preparing)tips.SetToolTip(play,"Нет аудио");
+  EditorControls();
   Arrange();
+ }
+ void SetHistoryLabel(Tile tile,string[] entry){
+  tile.Text=EntryName(entry);tile.small=EntryDescription(entry);
+  tile.AccessibleName=tile.Text+" · "+tile.small;tips.SetToolTip(tile,tile.Text+"\n"+tile.small);
+ }
+ void RefreshHistoryRows(){
+  int total=HistoryCount;
+  historyList.SuspendLayout();
+  try{
+   while(rows.Count<total){
+    int index=rows.Count;
+    var row=new Tile{kind="entry",icon="wave",host=this};
+    var remove=new Tile{kind="chrome",icon="trash",host=this,AccessibleName="Убрать из истории"};
+    row.Click+=delegate{Reopen(HistoryIndex(index));};
+    remove.Click+=delegate{Forget(HistoryIndex(index),true);};
+    tips.SetToolTip(remove,"Убрать из истории, сохранив файлы");
+    rows.Add(row);removeButtons.Add(remove);historyList.Controls.Add(row);historyList.Controls.Add(remove);
+   }
+   for(int i=0;i<rows.Count;i++){
+    bool visible=i<total;rows[i].Visible=removeButtons[i].Visible=visible;
+    if(visible){SetHistoryLabel(rows[i],entries[HistoryIndex(i)]);rows[i].Invalidate();removeButtons[i].Invalidate();}
+   }
+   historyList.BackColor=card;
+  }finally{historyList.ResumeLayout();}
+ }
+ void LayoutHistoryRows(){
+  if(historyList==null||!browsing)return;
+  int total=HistoryCount,shift=-historyList.AutoScrollPosition.Y;
+  int rowStep=P(70);
+  historyList.SuspendLayout();
+  try{
+   historyList.AutoScrollPosition=Point.Empty;
+   bool scroll=total*rowStep>historyList.Height;
+   int logicalWidth=(int)((historyList.Width-(scroll?SystemInformation.VerticalScrollBarWidth:0))/scale);
+   for(int i=0;i<Math.Min(total,rows.Count);i++){
+    Place(rows[i],0,i*70,logicalWidth-48,65);
+    Place(removeButtons[i],logicalWidth-43,i*70+12,39,42);
+   }
+   historyList.AutoScrollMinSize=new Size(0,total*rowStep);
+  }finally{historyList.ResumeLayout();}
+  historyList.AutoScrollPosition=new Point(0,Math.Max(0,Math.Min(shift,total*rowStep-historyList.ClientSize.Height)));
  }
  void ResetView(){
   StopAudio();browsing=false;VersionsOnly=false;input.Clear();StopProbe();inputSeconds=0;details.Clear();length="";peaks=null;elapsed.Text="";state.Text="Выберите запись";SetBusy(true);
@@ -277,7 +298,10 @@ sealed partial class MainForm {
    }
   }
   y+=18;
+  var clip=g.Save();
+  g.SetClip(new RectangleF(x-20,y-64,width+40,128),CombineMode.Intersect);
   DrawRibbon(g,x,y,endX,1,true);
+  g.Restore(clip);
   if(downloading){Txt(g,"После загрузки начнётся обработка",x,y+79,width,28,13,dim,false,true);return;}
   string[] parts=analyzeVoices?new[]{"Аудио","Речь","Голоса","Экспорт"}:new[]{"Аудио","Речь","Экспорт"};
   int active=activeStep==3?parts.Length-1:activeStep;
@@ -314,7 +338,8 @@ sealed partial class MainForm {
     float d=(float)(2+Math.Sin(i));if(u>x)g.FillEllipse(b,u,v,d,d);
    }
    if(!processing)return;
-   for(int i=56;i>=6;i-=3){b.Color=Color.FromArgb(6,mint);g.FillEllipse(b,endX-i,y-i,2*i,2*i);}
+   float glow=Math.Min(27,Math.Max(8,Math.Min(endX-x+12,g.VisibleClipBounds.Right-endX)));
+   for(float i=glow;i>=6;i-=3){b.Color=Color.FromArgb(6,mint);g.FillEllipse(b,endX-i,y-i,2*i,2*i);}
    b.Color=mint;g.FillEllipse(b,endX-6,y-6,12,12);b.Color=Color.White;g.FillEllipse(b,endX-3,y-3,6,6);
   }
  }
@@ -329,7 +354,7 @@ sealed partial class MainForm {
  int duration,position;
  void Pause(){
   if(playing && player!=null && opened)player.Pause();
-  playing=false;play.icon="play";play.Text="Слушать";play.Invalidate();
+  playing=false;play.icon="play";play.AccessibleName="Слушать";tips.SetToolTip(play,"Слушать");play.Invalidate();
  }
  void ClosePlayer(){
   var old=player;
@@ -340,11 +365,12 @@ sealed partial class MainForm {
   if(decoding!=null){decoding.Cancel();decoding=null;}
   preparing=false;ClosePlayer();
   if(temporary!=null)try{File.Delete(temporary);}catch(IOException){}catch(UnauthorizedAccessException){}
-  audio=temporary=null;duration=position=0;
+  audio=temporary=null;duration=position=0;scrubbing=false;
  }
  void StartPlayback(){
   if(!playing||!opened)return;
   player.Position=TimeSpan.FromMilliseconds(position);
+  player.SpeedRatio=playbackRate;
   player.Play();
   timer.Start();
  }
@@ -371,7 +397,7 @@ sealed partial class MainForm {
   try{
    if(audio==null){
     if(!File.Exists(input.Text)){state.Text="Для прослушивания нужен исходный файл или сохранённый WAV";return;}
-    preparing=true;play.Enabled=false;state.Text="Готовлю аудио…";
+    preparing=true;play.Enabled=false;EditorControls();state.Text="Готовлю аудио…";
     using(var job=new CancellationTokenSource()){
      decoding=job;
      string path=null;
@@ -383,8 +409,8 @@ sealed partial class MainForm {
     }
    }
    if(audio==null||!Local(audio)||!File.Exists(audio))throw new IOException("Нет локального WAV для воспроизведения.");
-   position=Math.Max(0,Math.Min(ms,duration-1));
-   playing=true;play.Text="Пауза";play.icon="pause";play.Invalidate();
+   position=Math.Max(0,Math.Min(ms,duration-1));HighlightPlayback(true);Invalidate();
+   playing=true;play.AccessibleName="Пауза";tips.SetToolTip(play,"Пауза");play.icon="pause";play.Invalidate();
    if(player!=null){StartPlayback();return;}
    var current=new System.Windows.Media.MediaPlayer();
    player=current;
@@ -398,7 +424,7 @@ sealed partial class MainForm {
    };
    current.MediaEnded+=delegate{
     if(player!=current)return;
-    ClosePlayer();position=0;Invalidate();
+    ClosePlayer();position=0;HighlightPlayback(false);Invalidate();
    };
    current.MediaFailed+=delegate{if(player==current)PlaybackError();};
    current.Open(new Uri(Path.GetFullPath(audio)));
@@ -408,34 +434,47 @@ sealed partial class MainForm {
  void PlaybackTick(){
   if(!opened||player==null)return;
   try{
+   if(scrubbing)return;
    position=(int)player.Position.TotalMilliseconds;
-   Invalidate(new Rectangle(P(right+158),P(top+70),ClientSize.Width-P(right+200),P(60)));
+   HighlightPlayback(true);InvalidatePlayer();
   }catch(Exception){PlaybackError();}
  }
  static string Clock(int ms){var t=TimeSpan.FromMilliseconds(ms);return (int)t.TotalMinutes+":"+t.Seconds.ToString("00");}
  void Player(Graphics g,int w){
-  int x=right+162,y=top+99;
-  Txt(g,Clock(position),x,y-15,68,30,13,mint,true,true);
-  Txt(g,duration>0?Clock(duration):inputSeconds>0?ShortClock(inputSeconds):"–:–",w-114,y-15,68,30,13,dim,true,true);
-  int span=w-114-x-68;
-  float fraction=duration==0?0:position/(float)duration;
+  int x=right+130,y=top+95;
+  Txt(g,Clock(position),x,y-15,50,30,13,mint,true,true);
+  Txt(g,duration>0?Clock(duration):inputSeconds>0?ShortClock(inputSeconds):"–:–",w-183,y-15,53,30,13,dim,true,true);
+  int span=Math.Max(1,w-183-x-50);
+  float fraction=MediaLength==0?0:position/(float)MediaLength;
   using(var pen=new Pen(line,2)){
    pen.StartCap=pen.EndCap=LineCap.Round;
    for(int i=0;i<span;i+=4){
     float h=peaks==null?1:1+14*(float)peaks[i*peaks.Length/span];
     pen.Color=i<span*fraction?mint:dim;
-    g.DrawLine(pen,x+68+i,y-h,x+68+i,y+h);
+    g.DrawLine(pen,x+50+i,y-h,x+50+i,y+h);
    }
-   pen.Color=mint;g.DrawLine(pen,x+68+span*fraction,y-17,x+68+span*fraction,y+17);
+   pen.Color=mint;float cursor=x+50+span*fraction;g.DrawLine(pen,cursor,y-17,cursor,y+17);
+   using(var brush=new SolidBrush(mint))g.FillEllipse(brush,cursor-3,y-20,6,6);
   }
  }
- protected override void OnMouseClick(MouseEventArgs e){
-  base.OnMouseClick(e);
-  if(!play.Visible||!play.Enabled||e.Button!=MouseButtons.Left)return;
-  double lengthMs=duration>0?duration:Math.Min(Int32.MaxValue,inputSeconds*1000);
-  if(lengthMs<=0)return;
-  float x=e.X/scale-right-230,span=ClientSize.Width/scale-114-right-230;
-  if(x>=0&&x<=span&&Math.Abs(e.Y/scale-top-99)<24)Seek((int)(lengthMs*x/span));
+ int MediaLength {get{return duration>0?duration:(int)Math.Max(0,Math.Min(Int32.MaxValue,inputSeconds*1000));}}
+ bool scrubbing;
+ void MovePlayback(int delta){SetPosition((long)position+delta);}
+ void SetPosition(long value){
+  if(MediaLength<=0)return;
+  position=(int)Math.Max(0,Math.Min(MediaLength-1,value));
+  if(player!=null&&opened)player.Position=TimeSpan.FromMilliseconds(position);
+  HighlightPlayback(true);InvalidatePlayer();
  }
+ void DragPosition(int x){float start=right+180,span=ClientSize.Width/scale-183-start;if(span>0)SetPosition((long)(MediaLength*(x/scale-start)/span));}
+ void InvalidatePlayer(){Invalidate(new Rectangle(P(right+128),P(top+72),Math.Max(1,P((int)(ClientSize.Width/scale)-128)-P(right+128)),P(47)));}
+ protected override void OnMouseDown(MouseEventArgs e){
+  base.OnMouseDown(e);
+  float x=e.X/scale;
+  if(e.Button==MouseButtons.Left&&play.Visible&&play.Enabled&&MediaLength>0&&x>=right+180&&x<=ClientSize.Width/scale-183&&Math.Abs(e.Y/scale-top-95)<23){scrubbing=true;Capture=true;DragPosition(e.X);}
+ }
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(scrubbing)DragPosition(e.X);}
+ protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(scrubbing){DragPosition(e.X);scrubbing=false;Capture=false;}}
+ protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(!Capture)scrubbing=false;}
 }
 }

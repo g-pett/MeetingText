@@ -6,8 +6,8 @@
 <p align="center">Drop in an audio or video file, compare processing times across models and get a transcript with timestamps. Run it again to save a separate version.</p>
 
 <p align="center">
-  <strong>Windows x64</strong>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Portable-win-x64.zip"><strong>↓ Portable</strong></a>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Lite-win-x64.zip"><strong>↓ Lite</strong></a><br>
-  <a href="https://github.com/g-pett/MeetingText/releases/tag/v1.5.0">v1.5.0</a>　·　<a href="README.md">Русский</a>　·　<b>English</b>
+  <strong>Windows x64</strong>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Portable-win-x64.zip"><strong>↓ Portable</strong></a>　·　<a href="https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Lite-win-x64.zip"><strong>↓ Lite</strong></a><br>
+  <a href="https://github.com/g-pett/MeetingText/releases/tag/v1.6.0">v1.6.0</a>　·　<a href="README.md">Русский</a>　·　<b>English</b>
 </p>
 
 <p align="center">
@@ -17,13 +17,22 @@
 <p align="center"><sub>Dark and light themes. Click either screenshot to enlarge.</sub></p>
 
 <details>
-<summary>More screenshots from 1.5.0 · Processing, transcript, glossary and updates</summary>
+<summary>More screenshots from 1.6.0 · Processing, transcript, glossary, history and model selection</summary>
 
 <a href="docs/media/processing.png"><img src="docs/media/processing.png" width="49%" alt="Processing"></a>
 <a href="docs/media/result.png"><img src="docs/media/result.png" width="49%" alt="Result and rerun"></a>
 <a href="docs/media/dark-CreateDictionary.png"><img src="docs/media/dark-CreateDictionary.png" width="49%" alt="Glossary"></a>
-<a href="docs/media/light-CreateAbout.png"><img src="docs/media/light-CreateAbout.png" width="49%" alt="About and updates"></a>
+<a href="docs/media/versions.png"><img src="docs/media/versions.png" width="49%" alt="Version history"></a>
+<a href="docs/media/planning.png"><img src="docs/media/planning.png" width="49%" alt="Model selection"></a>
 </details>
+
+## What's new in 1.6.0
+
+- Interactive transcript with hover and active-cue highlighting, click-to-play anywhere on a cue, and smooth waveform seeking.
+- Compact player with five-second skips, 0.75–2× playback speed and optional automatic scrolling.
+- Search transcript and speaker names, edit cues and undo the latest edit. TXT and SRT update automatically.
+- Add multiple glossary corrections directly from the cue editor.
+- Vertical history and version lists, themed scrollbars, denser layout and refined processing animation.
 
 ## First transcript
 
@@ -58,7 +67,7 @@ MeetingText stores local performance statistics in `performance.tsv` next to the
 
 ## Review and export
 
-Click a timestamp beside a speaker name to hear that line, or seek on the waveform. Use **Имена участников** to replace speaker numbers with names. Then click **Копировать** (Copy) or **Открыть папку** (Open folder).
+Click a cue to hear it. Drag the waveform cursor, use the five-second skip buttons or change playback speed. Search for text and speaker names below the player. Enable editing with the pencil button and undo the latest edit with the arrow. The editor can add corrections to the glossary. Use **Имена участников** to replace speaker numbers with names. **Экспорт TXT** (Export TXT) saves a separate copy of the automatically saved transcript.
 
 > **Sample TXT**<br>
 > [00:00:12] Anna: When can we show the first prototype?<br>
@@ -126,14 +135,14 @@ The shield beside **Локально на компьютере** (Local processi
 
 The first audio track is used. Speaker numbers apply to a single recording. Check short replies, overlapping speech, names and technical terms. Long recordings are loaded into memory in full.
 
-## Verifying build 1.5.0
+## Verifying build 1.6.0
 
 This build is unsigned. Windows may display an unknown publisher warning. Antivirus blocked two separate development test programs. Neither is distributed here. The exact cause is unconfirmed.
 
-Before running, compare your ZIP’s SHA-256 with the checksum for [Portable](https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Portable-win-x64.zip.sha256) or [Lite](https://github.com/g-pett/MeetingText/releases/download/v1.5.0/MeetingText-1.5.0-Lite-win-x64.zip.sha256). Run this command in PowerShell from your download folder. For the smaller archive, replace Portable with Lite.
+Before running, compare your ZIP’s SHA-256 with the checksum for [Portable](https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Portable-win-x64.zip.sha256) or [Lite](https://github.com/g-pett/MeetingText/releases/download/v1.6.0/MeetingText-1.6.0-Lite-win-x64.zip.sha256). Run this command in PowerShell from your download folder. For the smaller archive, replace Portable with Lite.
 
 ~~~powershell
-Get-FileHash .\MeetingText-1.5.0-Portable-win-x64.zip -Algorithm SHA256
+Get-FileHash .\MeetingText-1.6.0-Portable-win-x64.zip -Algorithm SHA256
 ~~~
 
 A matching checksum confirms file integrity only. Stop and save the report if antivirus alerts appear. Keep protection enabled.
