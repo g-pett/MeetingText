@@ -126,16 +126,9 @@ public sealed class Dialogue {
   return d;
  }
  public bool Rename(IWin32Window owner,string path) {
-  using(var f=new Form {Text="Имена участников",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(500,350),Font=((Form)owner).Font,BackColor=((Form)owner).BackColor,ForeColor=((Form)owner).ForeColor}) {
-   var panel=new Panel{Dock=DockStyle.Fill,AutoScroll=true};
-   var boxes=new List<TextBox>();
-   for(int i=0;i<Names.Length;i++){
-    panel.Controls.Add(new Label{Text="Участник "+(i+1),Left=16,Top=18+i*40,Width=140});
-    var box=new TextBox{Text=Names[i],Left=165,Top=14+i*40,Width=285,MaxLength=80};
-    boxes.Add(box);panel.Controls.Add(box);
-   }
-   var save=((MainForm)owner).SaveNames();
-   f.Controls.Add(panel);f.Controls.Add(save);f.AcceptButton=save;
+  using(var f=((MainForm)owner).CreateNames(Names)) {
+   var boxes=f.Controls["Participants"].Controls.OfType<Panel>().OrderBy(a=>a.TabIndex)
+    .Select(a=>a.Controls.OfType<TextBox>().Single()).ToArray();
    if(f.ShowDialog(owner)!=DialogResult.OK) return false;
    var old=Names;
    Names=boxes.Select((x,i)=>string.IsNullOrWhiteSpace(x.Text)?"Участник "+(i+1):x.Text.Trim()).ToArray();

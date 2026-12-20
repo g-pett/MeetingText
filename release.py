@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 
 root = Path(__file__).resolve().parent
-version = '1.4.2'
+version = '1.5.0'
 base_model = 'models/ggml-base.bin'
 common = ('MeetingText.exe.config', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt',
           'licenses/SharpZipLib.txt', 'licenses/Manrope.txt')
@@ -33,10 +33,21 @@ def readme(lite):
 
 {ru}
 Перетащите аудио или видео в окно, выберите язык и модель, нажмите
-«Расшифровать». При первом запуске обработки нужен интернет для загрузки
+«Расшифровать». Сравните время обработки для Small, Medium и Large V3 Turbo.
+Base доступна в меню «Другие модели». Время загрузки учитывается отдельно.
+Оценка до запуска приблизительная. В готовом тексте можно сменить модель
+и нажать «Расшифровать заново». Старый результат останется в своей папке.
+При первом запуске обработки нужен интернет для загрузки
 FFmpeg и недостающих компонентов. Готовые части загрузок хранятся
 в temp/downloads до завершения загрузки. Условия в THIRD-PARTY-NOTICES.txt.
 Запись и расшифровка остаются на компьютере.
+
+Откройте «Словарь» для импорта и экспорта TXT в UTF-8. Укажите по одному
+термину на строку или пару «Митинг текст = MeetingText». До 40 строк,
+80 знаков в строке и 400 знаков всего. При импорте словарь можно дополнить
+или заменить. Нажмите «Сохранить», чтобы применить изменения.
+В разделе «О программе» видны версия и проверка обновлений на GitHub.
+Еженедельная проверка выключена по умолчанию.
 
 Режим «Авто» начинает с CPU для Base и Small. Для Medium и Large V3 Turbo
 он предпочитает первую доступную видеокарту NVIDIA с поддержкой CUDA 12.4
@@ -48,7 +59,7 @@ FFmpeg и недостающих компонентов. Готовые част
 На компьютерах с шестью и более логическими процессорами анализ голосов
 может идти одновременно с распознаванием речи на видеокарте.
 
-На совместимом ПК после обработки записей от 90 секунд программа сохраняет
+После успешной обработки записей от 90 секунд программа сохраняет
 в performance.tsv относительное время работы по модели, устройству и режиму
 разделения голосов. Когда есть замеры и CPU, и GPU, «Авто» учитывает их
 при выборе устройства. Для одного участника анализ голосов пропускается. Чтобы сбросить замеры, закройте программу и удалите
@@ -62,11 +73,22 @@ launch MeetingText.exe. Requires .NET Framework 4.8 and Microsoft Visual C++ x64
 
 {en}
 The interface is in Russian. Drop an audio or video file into the window, select the language and model,
-then press «Расшифровать» (Transcribe). The first run requires internet
+then press «Расшифровать» (Transcribe). Compare estimates for Small, Medium
+and Large V3 Turbo. Select «Другие модели» (Other models) for Base.
+Processing estimates exclude downloads. To create another version, select
+a new model and press «Расшифровать заново» (Transcribe again). The earlier
+transcript remains in its own folder. The first run requires internet
 access to download FFmpeg and missing components. Completed download chunks
 are cached in temp/downloads until the download finishes. See
 THIRD-PARTY-NOTICES.txt for component terms. Recordings and transcripts
 stay on your computer.
+
+Open «Словарь» (Glossary) to import or export UTF-8 TXT. Use one term or
+one replacement such as “Meeting text = MeetingText” per line. Limits are
+40 lines, 80 characters per line and 400 characters in total. Choose to
+merge or replace entries, review the result and press «Сохранить» (Save).
+Open «О программе» (About) for the version and GitHub update checks.
+Weekly checks are off by default.
 
 Auto starts with CPU for Base and Small. For Medium and Large V3 Turbo
 it prefers the first visible NVIDIA GPU if it supports CUDA 12.4 and has
@@ -76,7 +98,7 @@ downloading the optional 685 MB CUDA package. Select CPU to skip the package.
 Speaker detection uses multiple CPU threads. On computers with at least
 six logical processors it can run alongside GPU speech recognition.
 
-On compatible PCs, recordings of at least 90 seconds contribute timing
+Successful recordings of at least 90 seconds contribute timing
 ratios to performance.tsv, grouped by model, device and speaker detection
 mode. Auto takes these into account once both CPU and GPU timings are
 available. Choosing one participant skips speaker detection. Close the app and delete performance.tsv to reset the timings.
@@ -129,9 +151,9 @@ def package(executable, output):
     return results
 
 
-def build():
-    output = root / 'dist'
-    output.mkdir(exist_ok=True)
+def build(output=root / 'dist'):
+    output = Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
     executable = output / 'MeetingText.exe'
     compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     subprocess.run([str(compiler), '/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/utf8output',
@@ -141,7 +163,8 @@ def build():
         '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Net.Http.dll',
         '/reference:System.IO.Compression.dll', *map(str, sorted((root/'source/SharpZipLib').glob('*.cs'))),
         'source\\Desktop.cs', 'source\\Components.cs', 'source\\Speakers.cs', 'source\\Program.cs',
-        'source\\Transcriber.cs'], cwd=root, check=True)
+        'source\\Transcriber.cs', 'source\\Forecast.cs', 'source\\History.cs',
+        'source\\Planning.cs'], cwd=root, check=True)
     package(executable, output)
 
 

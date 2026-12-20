@@ -25,7 +25,7 @@ namespace MeetingText {
    using(var guard=new FileStream(key+".lock",FileMode.OpenOrCreate,FileAccess.Read,FileShare.None))
    using(var client=new HttpClient(new HttpClientHandler{UseCookies=false})){
     client.Timeout=TimeSpan.FromSeconds(60);
-    client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/1.4");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("MeetingText/"+Release.Current.ToString(3));
     int count=(int)((size+Chunk-1)/Chunk);
     var paths=Enumerable.Range(0,count).Select(i=>key+"."+i+".part").ToArray();
     long[] done=new long[count];

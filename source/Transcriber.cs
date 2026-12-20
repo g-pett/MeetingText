@@ -20,14 +20,31 @@ namespace MeetingText
         public string InputPath, OutputDirectory, ModelId = "base", Language = "ru";
         public bool SaveAudio, Separate; public int Count;
     }
-    public class TranscriptionResult { public Dialogue Speakers; public string TemporaryAudio; public string TextPath, SrtPath, AudioPath, Text; }
-    public class ProgressUpdate { public string Stage, Message; public int Percent; public string FileLabel,Amount; public double[] Peaks; public string Duration; }
+    public class TranscriptionResult {
+        public Dialogue Speakers;
+        public string TemporaryAudio, TextPath, SrtPath, AudioPath, Text;
+        public bool UsedCuda;
+        public double ProcessingSeconds;
+    }
+    public class ProgressUpdate {
+        public string Stage, Message, FileLabel, Amount, Duration;
+        public int Percent;
+        public double[] Peaks;
+        public double Overall=-1, Remaining=-1, BytesPerSecond;
+    }
     internal sealed class DownloadPlan {
         readonly IProgress<ProgressUpdate> progress;
         long total,completed,size;
         string name;
-        internal DownloadPlan(long bytes,IProgress<ProgressUpdate> sink){total=bytes;progress=sink;}
-        internal void Start(string file,long bytes){name=file;size=bytes;total=Math.Max(total,completed+bytes);Report(0);}
+        readonly Stopwatch processing;
+        internal DownloadPlan(long bytes,IProgress<ProgressUpdate> sink,Stopwatch processingClock=null){
+            total=bytes;progress=sink;processing=processingClock;
+        }
+        internal void Start(string file,long bytes){
+            if(processing!=null)processing.Stop();
+            name=file;size=bytes;total=Math.Max(total,completed+bytes);
+            baseline=0;last=-500;clock.Reset();Report(0);
+        }
         internal static string MB(long bytes){return (bytes/1000000.0).ToString("0.0")+" МБ";}
         readonly Stopwatch clock=new Stopwatch();
         long baseline,last;
@@ -48,9 +65,9 @@ namespace MeetingText
                 string eta=seconds>=3600?TimeSpan.FromSeconds(seconds).TotalHours.ToString("0.0")+" ч":seconds<60?Math.Ceiling(seconds)+" с":Math.Ceiling(seconds/60)+" мин";
                 amount+="   ·   "+(speed<100000?(speed/1000).ToString("0.0")+" КБ/с":MB((long)speed)+"/с")+"   ·   ~"+eta;
             }
-            progress.Report(new ProgressUpdate{Stage="Загрузка",Percent=pct,FileLabel=name,Amount=amount,Message=name+"   ·   "+pct+" %   ·   "+amount});
+            progress.Report(new ProgressUpdate{Stage="Загрузка",Percent=pct,FileLabel=name,Amount=amount,BytesPerSecond=speed,Message=name+"   ·   "+pct+" %   ·   "+amount});
         }
-        internal void Finish(long bytes){Report(bytes);completed+=size;}
+        internal void Finish(long bytes){Report(bytes);completed+=size;if(processing!=null)processing.Start();}
     }
     // Only the first CUDA device is used by this build of whisper-cli.
     internal static class DeviceChoice
@@ -86,14 +103,16 @@ namespace MeetingText
         static readonly HashSet<string> failed=new HashSet<string>();
         static readonly Dictionary<string,double> rates=new Dictionary<string,double>();
         static string loaded;
-        static string Key(string model,bool speakers){
+        static readonly Lazy<string> hardware = new Lazy<string>(delegate {
             string machine=Card+"|"+Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")+"|"+Environment.ProcessorCount;
             using(var h=SHA256.Create()){
-                return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(machine)),0,8).Replace("-","")
-                    +"."+model+(speakers?".voices":".speech");
+                return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(machine)),0,8).Replace("-","");
             }
+        });
+        static string Key(string model,bool speakers){
+            return hardware.Value+"."+model+(speakers?".voices":".speech");
         }
-        // Keep only ratios, never a path, recording identifier or transcript.
+        // Keep timing coefficients only, never a path, recording identifier or transcript.
         static void Load(string root){
             string path=Path.Combine(root,"performance.tsv");
             if(loaded==path)return;
@@ -106,34 +125,60 @@ namespace MeetingText
                 foreach(string line in File.ReadAllLines(path)){
                     string[] parts=line.Split('\t');
                     double value;
-                    if(parts.Length==2 && Regex.IsMatch(parts[0],@"^[A-F0-9]{16}\.(base|small|medium|large-v3-turbo)\.(voices|speech)\.(cpu|gpu)$") &&
+                    if(parts.Length==2 && Regex.IsMatch(parts[0],@"^[A-F0-9]{16}\.(base|small|medium|large-v3-turbo)\.(voices|speech)\.(cpu|gpu)(\.(startup|rate|speakerRate))?$") &&
                        double.TryParse(parts[1],NumberStyles.Float,CultureInfo.InvariantCulture,out value) && value>0 && value<100)
                         rates[parts[0]]=value;
                 }
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
-        internal static bool PreferCuda(string root,string model,bool speakers){
+        internal static bool PreferCuda(string root,string model,bool speakers,double audio=0){
             if(Card==null)return false;
             lock(sync){
                 if(failed.Contains(model))return false;
                 Load(root);
                 string key=Key(model,speakers);
                 double cpu,gpu;
-                if(rates.TryGetValue(key+".cpu",out cpu) && rates.TryGetValue(key+".gpu",out gpu))
+                if(rates.TryGetValue(key+".cpu",out cpu) && rates.TryGetValue(key+".gpu",out gpu)){
+                    if(audio>0&&rates.ContainsKey(key+".cpu.rate")&&rates.ContainsKey(key+".gpu.rate"))
+                        return Estimate(root,model,speakers,true,audio).Seconds<Estimate(root,model,speakers,false,audio).Seconds*.95;
                     return gpu<cpu*0.95;
+                }
                 return model=="medium"||model=="large-v3-turbo";
             }
         }
+        internal static TimeEstimate Estimate(string root,string model,bool speakers,bool gpu,double audioSeconds){
+            if(!(audioSeconds>0) || double.IsInfinity(audioSeconds))return new TimeEstimate();
+            lock(sync){
+                Load(root);
+                string key=Key(model,speakers)+(gpu?".gpu":".cpu");
+                double ratio,startup,rate,speakerRate;
+                rates.TryGetValue(key,out ratio);
+                rates.TryGetValue(key+".startup",out startup);
+                rates.TryGetValue(key+".rate",out rate);
+                rates.TryGetValue(key+".speakerRate",out speakerRate);
+                return TimeEstimate.Create(model,speakers,gpu,audioSeconds,ratio,startup,rate,speakerRate);
+            }
+        }
         internal static void MarkFailure(string model){lock(sync)failed.Add(model);}
-        internal static void Remember(string root,string model,bool speakers,bool gpu,double seconds,double audio){
-            if(audio<90 || seconds<=0 || Card==null)return;
+        static void Update(string key,double value){
+            if(!(value>0 && value<100))return;
+            double old;
+            rates[key]=rates.TryGetValue(key,out old)?0.6*old+0.4*value:value;
+        }
+        internal static void Remember(string root,string model,bool speakers,bool gpu,double seconds,double audio,ProcessingProgress stages=null){
+            if(audio<90 || seconds<=0)return;
             lock(sync){
                 if(gpu)failed.Remove(model);
                 Load(root);
                 string key=Key(model,speakers)+(gpu?".gpu":".cpu");
-                double old,ratio=seconds/audio;
-                if(rates.TryGetValue(key,out old))ratio=0.6*old+0.4*ratio;
-                rates[key]=ratio;
+                Update(key,seconds/audio);
+                if(stages!=null){
+                    if(stages.StartupSeconds>0||!gpu){
+                        Update(key+".startup",stages.StartupSeconds);
+                        Update(key+".rate",(stages.SpeechSeconds-stages.StartupSeconds)/audio);
+                    }
+                    if(speakers)Update(key+".speakerRate",stages.VoiceSeconds/audio);
+                }
                 try{
                     if(File.Exists(loaded))Components.CheckPath(loaded);
                     var data=new StringBuilder();
@@ -147,8 +192,14 @@ namespace MeetingText
     {
         private readonly string root;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(true);
-        private static readonly Regex WhisperProgress = new Regex(@"progress\s*=\s*(\d+)%", RegexOptions.Compiled);
-        private static readonly Regex MediaDuration = new Regex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", RegexOptions.Compiled);
+        private static readonly Regex WhisperProgress = new Regex(@"^\s*whisper_print_progress_callback:\s*progress\s*=\s*(\d{1,3})%", RegexOptions.Compiled);
+        private static readonly Regex WhisperSegment = new Regex(@"^\[\d{2,4}:\d\d:\d\d\.\d{3}\s+-->\s+(\d{2,4}):(\d\d):(\d\d\.\d{3})\]", RegexOptions.Compiled);
+        private static readonly Regex MediaDuration = new Regex(@"^\s*Duration:\s*(\d{1,5}):(\d\d):(\d\d(?:\.\d{1,9})?)", RegexOptions.Compiled);
+        private static double TimeInSeconds(Match m){
+            return Int32.Parse(m.Groups[1].Value,CultureInfo.InvariantCulture)*3600d
+                +Int32.Parse(m.Groups[2].Value,CultureInfo.InvariantCulture)*60
+                +Double.Parse(m.Groups[3].Value,CultureInfo.InvariantCulture);
+        }
         private static readonly Dictionary<string, ModelInfo> Models = new Dictionary<string, ModelInfo>(StringComparer.Ordinal)
         {
             { "base", new ModelInfo(147951465L, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe") },
@@ -199,7 +250,8 @@ namespace MeetingText
                 string probe = Path.Combine(outputRoot, ".meetingtext-write-" + jobId);
                 using (File.Create(probe)) { }
                 File.Delete(probe);
-                var plan=new DownloadPlan(RequiredBytes(root,analyze,options.ModelId,cuda),progress);
+                var processing=Stopwatch.StartNew();
+                var plan=new DownloadPlan(RequiredBytes(root,analyze,options.ModelId,cuda),progress,processing);
                 await Components.Ensure(root,job,analyze,plan,progress,token).ConfigureAwait(false);
                 await Components.CheckTools(root,analyze,files,token).ConfigureAwait(false);
                 if(cuda){
@@ -212,7 +264,8 @@ namespace MeetingText
                             ex is OperationCanceledException || ex is EndOfStreamException))throw;
                         cuda=false;
                         Report(progress,"Устройство",-1,"Не удалось загрузить CUDA. Продолжаю на CPU.");
-                        plan=new DownloadPlan(RequiredBytes(root,analyze,options.ModelId,false),progress);
+                        processing.Start();
+                        plan=new DownloadPlan(RequiredBytes(root,analyze,options.ModelId,false),progress,processing);
                     }
                 }
                 await EnsureModelAsync(options.ModelId, files, plan, progress, token).ConfigureAwait(false);
@@ -226,10 +279,7 @@ namespace MeetingText
                     lock (audioProgressLock)
                     {
                         Match m = MediaDuration.Match(line);
-                        if (m.Success)
-                            duration = Double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 3600
-                                + Double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) * 60
-                                + Double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);
+                        if (isError && m.Success)duration=TimeInSeconds(m);
                         if (!isError && duration > 0 && line.StartsWith("out_time_us=", StringComparison.Ordinal))
                         {
                             long micros;
@@ -268,30 +318,34 @@ namespace MeetingText
                 string rawSrt = Path.Combine(job, "transcript.srt");
                 bool silent=await Task.Run(()=>IsSilent(audio,token),token).ConfigureAwait(false);
                 var lines=new List<string>();
-                double audioSeconds=(new FileInfo(audio).Length-78)/32000d;
+                double audioSeconds=Forecast.PcmSeconds(audio,token);
+                if(audioSeconds<=0)audioSeconds=Math.Max(0,(new FileInfo(audio).Length-78)/32000d);
                 var clock=new Stopwatch();
-                bool measured=false;
+                bool measured=false,successfulFirstAttempt=true;
+                ProcessingProgress stages=null;
                 if(!silent){
+                    stages=new ProcessingProgress(progress,root,options.ModelId,analyze,cuda,audioSeconds);
                     clock.Start();
                     if(analyze && cuda && Environment.ProcessorCount>=6){
-                        Report(progress,"Параллельно",0,"Распознаю речь на GPU и разделяю голоса на CPU одновременно");
+                        Report(stages,"Параллельно",0,"Распознаю речь на GPU и разделяю голоса на CPU одновременно");
                         using(var both=CancellationTokenSource.CreateLinkedTokenSource(token)){
-                            var speech=RecognizeAsync(options,cuda,audioRelative,prompt,progress,both.Token);
-                            var voices=DetectSpeakersAsync(options.Count,audioRelative,lines,progress,both.Token);
+                            var speech=RecognizeAsync(options,cuda,audioRelative,prompt,stages,both.Token);
+                            var voices=DetectSpeakersAsync(options.Count,audioRelative,lines,stages,both.Token);
                             var first=await Task.WhenAny(speech,voices).ConfigureAwait(false);
                             if(first.IsFaulted || first.IsCanceled)both.Cancel();
                             await Task.WhenAll(speech,voices).ConfigureAwait(false);
-                            measured=await speech.ConfigureAwait(false);
+                            successfulFirstAttempt=await speech.ConfigureAwait(false);
                         }
                     }else{
-                        measured=await RecognizeAsync(options,cuda,audioRelative,prompt,progress,token).ConfigureAwait(false);
+                        successfulFirstAttempt=await RecognizeAsync(options,cuda,audioRelative,prompt,stages,token).ConfigureAwait(false);
                         if(analyze && new FileInfo(rawText).Length>0)
-                            await DetectSpeakersAsync(options.Count,audioRelative,lines,progress,token).ConfigureAwait(false);
+                            await DetectSpeakersAsync(options.Count,audioRelative,lines,stages,token).ConfigureAwait(false);
                     }
                     clock.Stop();
+                    measured=successfulFirstAttempt;
                 }
                 string text = silent?"":CleanText(File.ReadAllText(rawText, Encoding.UTF8));
-                string srt = silent?"":File.ReadAllText(rawSrt, Encoding.UTF8);
+                string srt = silent?"":LimitSubtitles(File.ReadAllText(rawSrt, Encoding.UTF8),audioSeconds);
                 Dialogue dialogue=null;
                 if(options.Separate && text.Length>0) {
                     dialogue=Dialogue.Align(lines,srt,options.Count==1);
@@ -322,10 +376,12 @@ namespace MeetingText
                     File.Move(audio,preview);
                 }
                 completed = true;
+                processing.Stop();
                 if(measured && text.Length!=0)
-                    DeviceChoice.Remember(root,options.ModelId,analyze,cuda,clock.Elapsed.TotalSeconds,audioSeconds);
+                    DeviceChoice.Remember(root,options.ModelId,analyze,cuda,clock.Elapsed.TotalSeconds,audioSeconds,stages);
                 Report(progress, "Готово", 100, text.Length == 0 ? "Речь не обнаружена. Созданы пустые файлы результата." : "Готово. Текст сохранён.");
-                return new TranscriptionResult { TemporaryAudio=preview, Speakers=dialogue, TextPath = txtPath, SrtPath = srtPath, AudioPath = audioPath, Text = text };
+                return new TranscriptionResult { UsedCuda=cuda && measured, ProcessingSeconds=processing.Elapsed.TotalSeconds,
+                    TemporaryAudio=preview, Speakers=dialogue, TextPath = txtPath, SrtPath = srtPath, AudioPath = audioPath, Text = text };
             }
             catch (OperationCanceledException) { throw; }
             catch (UnauthorizedAccessException ex)
@@ -339,9 +395,42 @@ namespace MeetingText
                 if (!completed && published != null) TryDeleteDirectory(published);
             }
         }
+        // Whisper sometimes rounds the last cue up to a whole second. A cue
+        // wholly beyond the recording belongs to the last playable segment.
+        internal static string LimitSubtitles(string srt,double audioSeconds){
+            long end=(long)Math.Floor(audioSeconds*1000);
+            if(end<=0||srt.Length==0)return srt;
+            long last=0;
+            bool changed=false;
+            var cues=new List<string>();
+            foreach(var block in Regex.Split(srt.Trim(),@"(?:\r?\n){2,}")){
+                var parts=block.Split(new[]{'\n'},3);
+                if(parts.Length<2)return srt;
+                var times=parts[1].Trim().Replace(',','.').Split(new[]{" --> "},StringSplitOptions.None);
+                TimeSpan a,b;
+                if(times.Length!=2||!TimeSpan.TryParse(times[0],CultureInfo.InvariantCulture,out a)
+                    ||!TimeSpan.TryParse(times[1],CultureInfo.InvariantCulture,out b))return srt;
+                // Word-level output can include an empty leading cue for silence.
+                if(parts.Length==2||String.IsNullOrWhiteSpace(parts[2])){changed=true;continue;}
+                long start=Math.Max(last,Math.Min(end-1,a.Ticks/TimeSpan.TicksPerMillisecond));
+                long stop=Math.Min(end,Math.Max(start+1,b.Ticks/TimeSpan.TicksPerMillisecond));
+                string words=parts[2].TrimEnd();
+                if(start>=end && cues.Count>0){
+                    changed=true;
+                    cues[cues.Count-1]+=" "+words.Trim();
+                    continue;
+                }
+                if(start!=a.Ticks/TimeSpan.TicksPerMillisecond||stop!=b.Ticks/TimeSpan.TicksPerMillisecond)changed=true;
+                string stamp=TimeSpan.FromMilliseconds(start).ToString(@"hh\:mm\:ss\,fff",CultureInfo.InvariantCulture)
+                    +" --> "+TimeSpan.FromMilliseconds(stop).ToString(@"hh\:mm\:ss\,fff",CultureInfo.InvariantCulture);
+                cues.Add((cues.Count+1)+Environment.NewLine+stamp+Environment.NewLine+words);
+                last=stop;
+            }
+            return changed?String.Join(Environment.NewLine+Environment.NewLine,cues)+Environment.NewLine+Environment.NewLine:srt;
+        }
         // Return false after a retry so a failed GPU run cannot bias either device's timings.
         async Task<bool> RecognizeAsync(TranscriptionOptions options,bool cuda,string audioRelative,string prompt,
-                                        IProgress<ProgressUpdate> progress,CancellationToken token){
+                                        ProcessingProgress progress,CancellationToken token){
             string relativePrefix=Path.Combine(Path.GetDirectoryName(audioRelative),"transcript");
             string rawText=Path.Combine(root,relativePrefix+".txt"),rawSrt=Path.Combine(root,relativePrefix+".srt");
             bool initial=cuda;
@@ -354,7 +443,8 @@ namespace MeetingText
             while(true){
                 token.ThrowIfCancellationRequested();
                 bool cudaActive=false;
-                int lastTextPercent=-1;
+                int lastTextPercent=0;
+                var refresh=Stopwatch.StartNew();
                 object textProgressLock=new object();
                 string whisper=Path.Combine(root,cuda?"cuda":"bin","whisper-cli.exe");
                 if(!cuda)arguments.Add("-ng");
@@ -364,22 +454,18 @@ namespace MeetingText
                     recognition = await RunProcessAsync(whisper, arguments.ToArray(), delegate(string line, bool isError)
                     {
                         if(cuda && isError && line.Contains("using CUDA0 backend"))cudaActive=true;
-                        Match match = WhisperProgress.Match(line);
-                        if (match.Success)
-                        {
-                            int percent;
-                            if (Int32.TryParse(match.Groups[1].Value, out percent))
-                            {
-                                percent = Math.Max(0, Math.Min(100, percent));
-                                lock (textProgressLock)
-                                {
-                                    if (percent != lastTextPercent)
-                                    {
-                                        lastTextPercent = percent;
-                                        Report(progress, "Текст", percent, "Распознаю речь: " + percent + "%");
-                                    }
-                                }
-                            }
+                        // Only the engine's stderr carries percentage messages. A transcript
+                        // may literally say "progress = 100%". Read only stdout timestamps.
+                        Match match=isError?WhisperProgress.Match(line):WhisperSegment.Match(line);
+                        if(!match.Success || progress.AudioSeconds<=0)return;
+                        double pct=isError?Int32.Parse(match.Groups[1].Value,CultureInfo.InvariantCulture):
+                            100*TimeInSeconds(match)/progress.AudioSeconds;
+                        int percent=(int)Math.Min(99,pct);
+                        lock(textProgressLock){
+                            if(percent<=lastTextPercent || (!isError && refresh.ElapsedMilliseconds<250))return;
+                            lastTextPercent=percent;
+                            refresh.Restart();
+                            Report(progress,"Текст",percent,"Распознаю речь: "+percent+"%");
                         }
                     }, token).ConfigureAwait(false);
                 }catch(InvalidOperationException ex){
@@ -397,7 +483,7 @@ namespace MeetingText
                     return false;
                 }
                 if(valid){
-                    if(lastTextPercent!=100)Report(progress,"Текст",100,"Распознавание завершено");
+                    Report(progress,"Текст",100,"Распознавание завершено");
                     return cuda==initial;
                 }
                 if(!cuda || !options.Automatic)
@@ -427,6 +513,27 @@ namespace MeetingText
                 },token).ConfigureAwait(false);
             if(run.ExitCode!=0) throw new InvalidOperationException("Ошибка разделения голосов. Проверьте папки bin и models или отключите разделение. "+run.Diagnostics);
             Report(progress,"Голоса",100,"Разделение голосов завершено");
+        }
+        // A metadata-only fallback when the OS has no handler for the format.
+        // Never install a component merely to show a forecast.
+        internal async Task<double> ProbeWithFfmpeg(string path,CancellationToken token){
+            string ffmpeg=Path.Combine(root,"bin","ffmpeg.exe");
+            if(!File.Exists(ffmpeg))return 0;
+            Components.CheckFolders(root);
+            using(var files=new Components.ReadLocks())
+            using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
+                limit.CancelAfter(TimeSpan.FromSeconds(7));
+                await Components.CheckTools(root,false,files,limit.Token).ConfigureAwait(false);
+                double seconds=0;
+                // With no output FFmpeg exits after printing input stream headers.
+                await RunProcessAsync(ffmpeg,new[]{"-nostdin","-hide_banner","-protocol_whitelist","file,pipe","-i",path},
+                    delegate(string line,bool err){
+                        if(!err||seconds>0)return;
+                        var m=MediaDuration.Match(line);
+                        if(m.Success)seconds=TimeInSeconds(m);
+                    },limit.Token).ConfigureAwait(false);
+                return seconds;
+            }
         }
         internal async Task<string> Replay(string input,CancellationToken token){
             Components.CheckFolders(root);
@@ -670,7 +777,12 @@ namespace MeetingText
 
         private static void Report(IProgress<ProgressUpdate> progress, string stage, int percent, string message)
         {
-            if (progress != null) progress.Report(new ProgressUpdate { Stage = stage, Percent = percent, Message = message });
+            if (progress == null)return;
+            var p=new ProgressUpdate{Stage=stage,Percent=percent,Message=message};
+            if(stage=="Аудио")p.Overall=Math.Max(0,percent)*.05;
+            if(stage=="Сохранение")p.Overall=99;
+            if(stage=="Готово"){p.Overall=100;p.Remaining=0;}
+            progress.Report(p);
         }
         private static void TryKill(Process process)
         {
